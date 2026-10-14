@@ -24,8 +24,14 @@ from board_export import to_glb, to_stl_binary
 from carve_presets import get_preset, list_presets
 
 # ---------------------------------------------------------------- 上传限制
-# 纹样图正常在 100KB~2MB，8MB 足够宽松；超出直接拒绝
-MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+# 前端已在浏览器内把图压到最长边420px 再上传（imageToCanvas），
+# 实际到达后端的通常 < 1MB。上限按"直传原图"的场景兜底。
+#
+# 依据：项目内真实纹样素材（frontend/public/database/batik-pattern）
+# 实测 64 张中有 6 张是 20~25MB 的 4080x3072 原图，
+# 若接口被直连调用（如脚本、外部集成）会超限。故上限取 32MB，
+# 兼顾「拒掉异常巨物」与「接受真实原图」两端。
+MAX_UPLOAD_BYTES = 32 * 1024 * 1024
 # Flask 全局请求体上限（防止超大 body 占内存）
 MAX_CONTENT_LENGTH = MAX_UPLOAD_BYTES + 64 * 1024
 
