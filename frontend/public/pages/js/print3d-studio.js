@@ -1,0 +1,1121 @@
+/**
+ * print3d-studio.js — 素染新章 · 3D 刻板工坊引擎
+ *
+ * 实现思路（纯前端，无后端依赖）：
+ *   纹样位图 → 灰度化 → Otsu 双峰阈值 → Sobel 边缘增强 → 高斯平滑
+ *   → 高度场重采样 → 细分平面位移成型 → 侧壁闭合 → 与木板基体合并
+ *   → 程序化木纹材质 + 影棚布光 → 导出 STL（毫米单位，可直接 3D 打印）
+ *
+ * 依赖：three.module.js、OrbitControls.module.js（均为本地文件，经 importmap 解析）
+ */
+import * as THREE from 'three';
+import { OrbitControls } from './OrbitControls.module.js';
+
+(function (global) {
+  'use strict';
+
+  // ==================== 配置 ====================
+
+  // 木质预设：颜色 + 纹理强度 + 粗糙度
+  const WOODS = {
+    pear:    { name: '梨木',   base: 0xC89B63, grain: 0x8A5F32, rough: 0.62, bump: 0.28, ring: 0.55 },
+    cherry:  { name: '樱桃木', base: 0xA9683E, grain: 0x6B3A1E, rough: 0.58, bump: 0.32, ring: 0.75 },
+    walnut:  { name: '胡桃木', base: 0x6B4A32, grain: 0x3E2A18, rough: 0.66, bump: 0.38, ring: 0.9  },
+    bamboo:  { name: '竹材',   base: 0xD4BC7C, grain: 0x9C8442, rough: 0.52, bump: 0.18, ring: 0.35 }
+  };
+
+  const TOLERANCE_LABEL = ['极致精细', '精细', '标准', '简练', '概括'];
+  // 轮廓简化阈值（越大越简）
+  const TOLERANCE_PX = [0.9, 1.4, 2.1, 3.2, 4.8];
+
+  const BOARD_THICKNESS = 1.8;   // 木板厚度 cm
+  const MAX_GRID = 420;          // 位图最大边长，控制计算量
+
+  // ==================== 图像处理工具 ====================
+
+  /** 把图片加载进离屏 canvas 并做归一化（限制最大边长） */
+  function imageToCanvas(img) {
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return null;
+    const scale = Math.min(1, MAX_GRID / Math.max(iw, ih));
+    const w = Math.max(1, Math.round(iw * scale));
+    const h = Math.max(1, Math.round(ih * scale));
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, w, h);
+    return cv;
+  }
+
+  /**
+   * 纹样图转高度场。
+   * 豆染纹样多为「深底浅花」，浅色区域=图案线。这里用灰度 + 自适应对比，
+   * 输出 0~1 的 Float32Array，1 表示图案线（要刻/要凸起）。
+   */
+  function buildHeightField(canvas) {
+    const w = canvas.width, h = canvas.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const gray = new Float32Array(w * h);
+
+    // 1) 转灰度 + Otsu 自动阈值（区分底色与花纹）
+    let sum = 0;
+    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+      const g = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      gray[p] = g;
+      sum += g;
+    }
+    const mean = sum / (w * h);
+
+    const hist = new Float64Array(256);
+    for (let p = 0; p < gray.length; p++) hist[gray[p] | 0]++;
+    const total = gray.length;
+    let sumAll = 0;
+    for (let t = 0; t < 256; t++) sumAll += t * hist[t];
+    let sumB = 0, wB = 0, best = -1, thrIdx = 128;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t];
+      if (!wB) continue;
+      const wF = total - wB;
+      if (!wF) break;
+      sumB += t * hist[t];
+      const mB = sumB / wB, mF = (sumAll - sumB) / wF;
+      const between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > best) { best = between; thrIdx = t; }
+    }
+
+    // 关键修正：Otsu 求得的是分割桶的下标，若直接用作阈值会正好落在某一侧的峰上
+    // （极端情况整幅图被判定为同一侧，高度场归零）。这里向两侧扩展找到真正的双峰，
+    // 取两峰之间的谷底中点作为阈值。
+    let lo = thrIdx, hi = thrIdx;
+    while (lo > 0 && hist[lo] === 0) lo--;
+    while (hi < 255 && hist[hi] === 0) hi++;
+    // 峰值：两侧各取最高桶
+    let loPeak = lo, hiPeak = hi;
+    for (let t = lo; t >= 0; t--) { if (hist[t] > 0) { loPeak = t; break; } }
+    for (let t = hi; t < 256; t++) { if (hist[t] > 0) { hiPeak = t; break; } }
+    const thr = loPeak < hiPeak
+      ? Math.round((loPeak + hiPeak) / 2)
+      : Math.round(mean);
+
+    // 2) 判定哪一侧是花纹：比较两侧的边缘密度（细节量）
+    //    花纹区特征更丰富、边界更密集；纯色底料区梯度接近 0。
+    //    这比单纯看像素占比稳健，避免 50/50 边缘情况误判。
+    const at = (x, y) => gray[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+    let brightEdge = 0, darkEdge = 0, brightN = 0, darkN = 0;
+    const step = Math.max(1, Math.round(Math.min(w, h) / 160));
+    for (let y = 0; y < h; y += step) {
+      for (let x = 0; x < w; x += step) {
+        const gx = -at(x - 1, y) + at(x + 1, y);
+        const gy = -at(x, y - 1) + at(x, y + 1);
+        const mag = Math.sqrt(gx * gx + gy * gy);
+        if (at(x, y) > thr) { brightEdge += mag; brightN++; }
+        else { darkEdge += mag; darkN++; }
+      }
+    }
+    const brightDens = brightN ? brightEdge / brightN : 0;
+    const darkDens = darkN ? darkEdge / darkN : 0;
+    const patternIsBright = brightDens >= darkDens;
+
+    // 3) 生成归一化高度场：花纹处接近 1，底料区接近 0
+    const field = new Float32Array(w * h);
+    for (let p = 0; p < gray.length; p++) {
+      const g = gray[p];
+      let v;
+      if (patternIsBright) v = (g - thr) / (255 - thr || 1);
+      else v = (thr - g) / (thr || 1);
+      field[p] = Math.max(0, Math.min(1, v));
+    }
+
+    // 4) Sobel 边缘增强：让花纹边界锐利，避免整块糊成一片
+    const edge = new Float32Array(w * h);
+    const atG = (x, y) => field[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const gx =
+          -atG(x - 1, y - 1) + atG(x + 1, y - 1) +
+          -2 * atG(x - 1, y) + 2 * atG(x + 1, y) +
+          -atG(x - 1, y + 1) + atG(x + 1, y + 1);
+        const gy =
+          -atG(x - 1, y - 1) - 2 * atG(x, y - 1) - atG(x + 1, y - 1) +
+          atG(x - 1, y + 1) + 2 * atG(x, y + 1) + atG(x + 1, y + 1);
+        const mag = Math.sqrt(gx * gx + gy * gy);
+        edge[y * w + x] = Math.min(1, mag * 1.4);
+      }
+    }
+
+    // 5) 融合：填充体(让花纹有肉厚) + 边缘(细节锐利)
+    const out = new Float32Array(w * h);
+    for (let p = 0; p < out.length; p++) {
+      out[p] = Math.min(1, field[p] * 0.75 + edge[p] * 0.85);
+    }
+    // 兜底：若融合后几乎全零（图过于均匀），回退到纯边缘场
+    let peak = 0;
+    for (let p = 0; p < out.length; p++) if (out[p] > peak) peak = out[p];
+    if (peak < 0.02) {
+      for (let p = 0; p < out.length; p++) out[p] = edge[p];
+    }
+    return { data: out, w, h, threshold: thr, patternIsBright: patternIsBright };
+  }
+
+  /** 3x3 高斯模糊（可迭代），用于平滑毛刺 */
+  function blur(src, w, h, iterations) {
+    let a = src;
+    let b = new Float32Array(w * h);
+    for (let it = 0; it < iterations; it++) {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let s = 0, n = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx, ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+              const wgt = (dx === 0 && dy === 0) ? 4 : (dx === 0 || dy === 0) ? 2 : 1;
+              s += a[ny * w + nx] * wgt;
+              n += wgt;
+            }
+          }
+          b[y * w + x] = s / n;
+        }
+      }
+      const t = a; a = b; b = t;
+    }
+    return a;
+  }
+
+  /**
+   * Marching Squares：把二值场中指定阈值的等值线抽成闭合折线段。
+   * 返回 [[x,y,x,y,...], ...]，坐标为像素格。
+   */
+  function marchingSquares(field, w, h, iso) {
+    const segs = [];
+    // 每格4角：0=TL 1=TR 2=BR 3=BL；值 >= iso 记为 1
+    const idx = (x, y) => y * w + x;
+    const lerp = (x0, y0, v0, x1, y1, v1) => {
+      const t = Math.abs(v1 - v0) < 1e-9 ? 0.5 : (iso - v0) / (v1 - v0);
+      return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
+    };
+
+    for (let y = 0; y < h - 1; y++) {
+      for (let x = 0; x < w - 1; x++) {
+        const vTL = field[idx(x, y)],     vTR = field[idx(x + 1, y)];
+        const vBR = field[idx(x + 1, y + 1)], vBL = field[idx(x, y + 1)];
+        let code = 0;
+        if (vTL >= iso) code |= 8;
+        if (vTR >= iso) code |= 4;
+        if (vBR >= iso) code |= 2;
+        if (vBL >= iso) code |= 1;
+        if (code === 0 || code === 15) continue;
+
+        const top    = () => lerp(x, y,     vTL, x + 1, y,     vTR);
+        const right  = () => lerp(x + 1, y, vTR, x + 1, y + 1, vBR);
+        const bottom = () => lerp(x, y + 1, vBL, x + 1, y + 1, vBR);
+        const left   = () => lerp(x, y,     vTL, x,     y + 1, vBL);
+
+        switch (code) {
+          case 1: case 14: segs.push([left(), bottom()]); break;
+          case 2: case 13: segs.push([bottom(), right()]); break;
+          case 3: case 12: segs.push([left(), right()]);   break;
+          case 4: case 11: segs.push([top(), right()]);    break;
+          case 6: case 9:  segs.push([top(), bottom()]);  break;
+          case 7: case 8:  segs.push([left(), top()]);     break;
+          // 鞍点（case 5 / 10）：按中心值决定连法
+          case 5:
+            if ((vTL + vTR + vBR + vBL) / 4 >= iso) {
+              segs.push([left(), top()]); segs.push([bottom(), right()]);
+            } else {
+              segs.push([left(), bottom()]); segs.push([top(), right()]);
+            }
+            break;
+          case 10:
+            if ((vTL + vTR + vBR + vBL) / 4 >= iso) {
+              segs.push([left(), bottom()]); segs.push([top(), right()]);
+            } else {
+              segs.push([left(), top()]); segs.push([bottom(), right()]);
+            }
+            break;
+        }
+      }
+    }
+    return segs;
+  }
+
+  /** 把散乱线段串成闭合折线 */
+  function stitch(segments, epsilon) {
+    if (!segments.length) return [];
+    const KEY = p => (Math.round(p[0] / epsilon) * 100000 + Math.round(p[1] / epsilon));
+    const map = new Map();
+    segments.forEach((s, i) => {
+      [s[0], s[1]].forEach(p => {
+        const k = KEY(p);
+        if (!map.has(k)) map.set(k, []);
+        map.get(k).push(i);
+      });
+    });
+
+    const used = new Array(segments.length).fill(false);
+    const loops = [];
+
+    for (let i = 0; i < segments.length; i++) {
+      if (used[i]) continue;
+      used[i] = true;
+      const pts = [segments[i][0], segments[i][1]];
+
+      // 向前延伸
+      for (let dir = 0; dir < 2; dir++) {
+        for (;;) {
+          const end = dir === 0 ? pts[pts.length - 1] : pts[0];
+          const cand = map.get(KEY(end)) || [];
+          let next = -1;
+          for (const ci of cand) if (!used[ci]) { next = ci; break; }
+          if (next === -1) break;
+          used[next] = true;
+          const s = segments[next];
+          const nearA = dist2(s[0], end) <= dist2(s[1], end) ? 0 : 1;
+          const newPt = s[1 - nearA];
+          if (dir === 0) pts.push(newPt); else pts.unshift(newPt);
+        }
+      }
+
+      if (pts.length > 6) {
+        // 去除首尾重复点
+        if (dist2(pts[0], pts[pts.length - 1]) < epsilon * epsilon) pts.pop();
+        const area = polyArea(pts);
+        if (Math.abs(area) > epsilon * epsilon * 12) {
+          loops.push({ pts, area });
+        }
+      }
+    }
+    return loops;
+  }
+
+  function dist2(a, b) {
+    const dx = a[0] - b[0], dy = a[1] - b[1];
+    return dx * dx + dy * dy;
+  }
+
+  /** 有符号面积（正=逆时针） */
+  function polyArea(pts) {
+    let a = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      a += (pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1]);
+    }
+    return a / 2;
+  }
+
+  /** 道格拉斯-普克抽稀 */
+  function simplify(pts, tol) {
+    if (pts.length < 3) return pts;
+    const keep = new Uint8Array(pts.length);
+    keep[0] = keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+
+    while (stack.length) {
+      const [s, e] = stack.pop();
+      let maxD = -1, idx = -1;
+      const [x1, y1] = pts[s], [x2, y2] = pts[e];
+      const dx = x2 - x1, dy = y2 - y1;
+      const len2 = dx * dx + dy * dy;
+
+      for (let i = s + 1; i < e; i++) {
+        const [px, py] = pts[i];
+        let d;
+        if (len2 === 0) {
+          d = Math.hypot(px - x1, py - y1);
+        } else {
+          const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+          d = Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+        }
+        if (d > maxD) { maxD = d; idx = i; }
+      }
+      if (maxD > tol && idx > 0) {
+        keep[idx] = 1;
+        stack.push([s, idx], [idx, e]);
+      }
+    }
+
+    const out = [];
+    for (let i = 0; i < pts.length; i++) if (keep[i]) out.push(pts[i]);
+    return out;
+  }
+
+  /**
+   * 纹样图 → 浮雕网格（THREE.BufferGeometry）
+   *
+   * 关键做法：不用 marching squares 生成 Shape 挤出（复杂且易破面），
+   * 而是把高度场灌进细分平面做位移 + 由高度差生成侧壁，
+   * 这样任意纹样都能得到连续、光滑、可打印的实体。
+   */
+  function buildReliefGeometry(heightData, w, h, opts) {
+    const seg = opts.segments || 200;       // 网格分段
+    const reliefDepth = opts.depth || 2.5;   // 刻纹深度 cm
+    const baseThick = opts.thick || BOARD_THICKNESS;
+    const layerMix = opts.layerMix !== undefined ? opts.layerMix : 0.5;
+
+    // 把高度场重采样到 seg × seg
+    const hs = new Float32Array((seg + 1) * (seg + 1));
+    for (let y = 0; y <= seg; y++) {
+      const sy = Math.min(h - 1, Math.floor(y * h / seg));
+      for (let x = 0; x <= seg; x++) {
+        const sx = Math.min(w - 1, Math.floor(x * w / seg));
+        hs[y * (seg + 1) + x] = heightData[sy * w + sx];
+      }
+    }
+
+    const planeW = opts.planeW, planeD = opts.planeD;
+    const boardW = opts.boardW, boardD = opts.boardD;
+
+    // 顶层：纹样面（位移）
+    // 注意：PlaneGeometry 绕 X 轴 -90° 后，法线朝 +Y，抬升必须写 Y 分量。
+    // （历史缺陷：曾误写 setZ，导致纹样沿 Z 轴拉伸成 12.9cm 的"薄片"，浮雕完全失效）
+    const topGeo = new THREE.PlaneGeometry(planeW, planeD, seg, seg);
+    topGeo.rotateX(-Math.PI / 2);
+    const pos = topGeo.attributes.position;
+    const uv = topGeo.attributes.uv;
+    const heights = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      const u = uv.getX(i), v = uv.getY(i);
+      const gx = Math.min(seg, Math.round(u * seg));
+      const gy = Math.min(seg, Math.round(v * seg));
+      const hv = hs[gy * (seg + 1) + gx];
+      heights[i] = hv;
+      // 浮雕：表面向上凸起；层次混合让高低错落更自然
+      pos.setY(i, hv * reliefDepth * (1 - layerMix + hv * layerMix));
+    }
+    topGeo.computeVertexNormals();
+
+    // 底面：平板
+    const botGeo = new THREE.PlaneGeometry(planeW, planeD, 1, 1);
+    botGeo.rotateX(Math.PI / 2);
+    botGeo.translate(0, -baseThick, 0);
+
+    // 侧壁：把顶层边界顶点连到底面（形成封闭实体）
+    const ring = [];
+    const n = seg + 1;
+    for (let x = 0; x < n; x++) ring.push(x);                      // 前边
+    for (let y = 1; y < n; y++) ring.push(y * n + (n - 1));        // 右边
+    for (let x = n - 2; x >= 0; x--) ring.push((n - 1) * n + x);  // 后边
+    for (let y = n - 2; y >= 1; y--) ring.push(y * n);            // 左边
+
+    const wallVerts = [], wallIdx = [];
+    ring.forEach(vi => {
+      const x = pos.getX(vi);   // 水平 X
+      const z = pos.getZ(vi);   // 水平 Z（rotateX 后原 Y 变为 -Z，此处取顶面实际位置）
+      const y = pos.getY(vi);   // 浮雕抬升高度
+      wallVerts.push(x, y, z);             // 上缘：跟随纹样起伏
+      wallVerts.push(x, -baseThick, z);   // 下缘：底面
+    });
+    for (let i = 0; i < ring.length; i++) {
+      const a = i * 2, b = i * 2 + 1;
+      const c = ((i + 1) % ring.length) * 2, d = ((i + 1) % ring.length) * 2 + 1;
+      wallIdx.push(a, b, c, c, b, d);
+    }
+
+    const wallGeo = new THREE.BufferGeometry();
+    wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallVerts, 3));
+    wallGeo.setIndex(wallIdx);
+    wallGeo.computeVertexNormals();
+
+    const merged = mergeGeometries([topGeo, botGeo, wallGeo]);
+    merged.userData = { heights, seg, planeW, planeD, boardW, boardD, reliefDepth, baseThick };
+    return merged;
+  }
+
+  /** 简易 BufferGeometry 合并（只处理 position/uv/index，够本场景用） */
+  function mergeGeometries(list) {
+    let vCount = 0, iCount = 0;
+    list.forEach(g => {
+      vCount += g.attributes.position.count;
+      iCount += g.index ? g.index.count : g.attributes.position.count;
+    });
+    const position = new Float32Array(vCount * 3);
+    const uv = new Float32Array(vCount * 2);
+    const index = new Uint32Array(iCount);
+    let vo = 0, io = 0;
+
+    list.forEach(g => {
+      const p = g.attributes.position;
+      const u = g.attributes.uv;
+      position.set(p.array, vo * 3);
+      if (u) uv.set(u.array, vo * 2);
+      if (g.index) {
+        for (let i = 0; i < g.index.count; i++) index[io + i] = g.index.array[i] + vo;
+        io += g.index.count;
+      } else {
+        for (let i = 0; i < p.count; i++) index[io + i] = i + vo;
+        io += p.count;
+      }
+      vo += p.count;
+      g.dispose();
+    });
+
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    out.setIndex(new THREE.BufferAttribute(index, 1));
+    out.computeVertexNormals();
+    return out;
+  }
+
+  /** 用 Canvas 画程序化木纹贴图 */
+  function makeWoodTexture(wood) {
+    const S = 512;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const ctx = cv.getContext('2d');
+
+    const base = new THREE.Color(wood.base);
+    const grain = new THREE.Color(wood.grain);
+    const img = ctx.createImageData(S, S);
+
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        // 年轮：沿 x 的正弦 + 噪声扰动
+        const n1 = Math.sin(y * 0.045 + Math.sin(x * 0.012) * 2.4) * 0.5 + 0.5;
+        const n2 = Math.sin(y * 0.11 + Math.cos(x * 0.03) * 1.6) * 0.5 + 0.5;
+        const n3 = Math.sin(x * 0.008 + y * 0.002) * 0.5 + 0.5;
+        let t = n1 * 0.55 + n2 * 0.28 + n3 * 0.17;
+        t = Math.pow(t, 1.4) * wood.ring;
+
+        const i = (y * S + x) * 4;
+        img.data[i]     = Math.round(base.r * 255 * (1 - t) + grain.r * 255 * t);
+        img.data[i + 1] = Math.round(base.g * 255 * (1 - t) + grain.g * 255 * t);
+        img.data[i + 2] = Math.round(base.b * 255 * (1 - t) + grain.b * 255 * t);
+        img.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // 叠加细纹理丝（随机短线，模拟木纤维）
+    ctx.globalAlpha = 0.08;
+    ctx.strokeStyle = '#3a2410';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 900; i++) {
+      const x = Math.random() * S, y = Math.random() * S;
+      const len = 6 + Math.random() * 30;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (Math.random() - 0.5) * 6, y + len);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    return tex;
+  }
+
+  // ==================== 主控制器 ====================
+
+  const print3d = {
+    _scene: null, _renderer: null, _camera: null, _controls: null,
+    _mesh: null, _group: null, _raf: null, _ready: false, _visible: false,
+    _wood: 'pear', _size: 15, _depth: 2.5, _layers: 3, _tolerance: 2,
+    _spin: false, _wire: false, _explode: false, _view: '3d',
+    _heightData: null, _pattern: null, _sourceURL: '',
+
+    /** 初始化渲染器（懒加载，只在首次进入刻板页时创建） */
+    init() {
+      if (this._ready) return true;
+      const canvas = document.getElementById('print3dCanvas');
+      if (!canvas) return false;
+
+      const w = canvas.clientWidth || 400;
+      const h = canvas.clientHeight || 400;
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+      } catch (e) {
+        this.toast('当前浏览器不支持 WebGL，无法显示 3D 预览');
+        return false;
+      }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h, false);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      if (THREE.SRGBColorSpace && 'outputColorSpace' in renderer) {
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+      }
+      this._renderer = renderer;
+
+      const scene = new THREE.Scene();
+      this._scene = scene;
+
+      const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 500);
+      camera.position.set(0, 26, 26);
+      this._camera = camera;
+
+      const controls = new OrbitControls(camera, canvas);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.minDistance = 8;
+      controls.maxDistance = 120;
+      controls.maxPolarAngle = Math.PI * 0.49;
+      controls.target.set(0, 0, 0);
+      controls.autoRotateSpeed = 1.6;
+      this._controls = controls;
+
+      // 三点布光 + 环境光，模拟影棚
+      scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+
+      const key = new THREE.DirectionalLight(0xfff2df, 1.35);
+      key.position.set(16, 28, 18);
+      key.castShadow = true;
+      key.shadow.mapSize.set(1024, 1024);
+      const sc = key.shadow.camera;
+      sc.left = -30; sc.right = 30; sc.top = 30; sc.bottom = -30; sc.near = 1; sc.far = 90;
+      scene.add(key);
+
+      const fill = new THREE.DirectionalLight(0xdce8ff, 0.5);
+      fill.position.set(-18, 12, 10);
+      scene.add(fill);
+
+      const rim = new THREE.DirectionalLight(0xffd9a8, 0.45);
+      rim.position.set(0, 8, -22);
+      scene.add(rim);
+
+      const group = new THREE.Group();
+      scene.add(group);
+      this._group = group;
+
+      // 地面（接收阴影）
+      const groundMat = new THREE.ShadowMaterial({ opacity: 0.22 });
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -BOARD_THICKNESS - 0.05;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      this._ready = true;
+      this._loop();
+      return true;
+    },
+
+    /** 渲染循环 */
+    _loop() {
+      const self = this;
+      const tick = () => {
+        self._raf = requestAnimationFrame(tick);
+        if (!self._visible || !self._renderer) return;
+        if (self._controls) {
+          if (self._spin && self._controls.autoRotate !== undefined) self._controls.autoRotate = true;
+          else if (self._controls.autoRotate !== undefined) self._controls.autoRotate = false;
+          self._controls.update();
+        }
+        self._renderer.render(self._scene, self._camera);
+      };
+      if (!this._raf) tick();
+    },
+
+    /** 进入页面时调用 */
+    onShow() {
+      this._visible = true;
+      if (!this._ready) {
+        const ok = this.init();
+        if (!ok) return;
+        this.resize();
+        if (this._heightData) this.rebuild();
+      } else {
+        this.resize();
+      }
+    },
+
+    onHide() { this._visible = false; },
+
+    resize() {
+      const canvas = document.getElementById('print3dCanvas');
+      if (!canvas || !this._renderer) return;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      this._renderer.setSize(w, h, false);
+      this._camera.aspect = w / h;
+      this._camera.updateProjectionMatrix();
+    },
+
+    _setLoading(on, text) {
+      const el = document.getElementById('print3dLoading');
+      const txt = document.getElementById('print3dLoadingText');
+      if (!el) return;
+      el.classList.toggle('hidden', !on);
+      el.classList.toggle('items-center', on);
+      el.classList.toggle('flex', on);
+      if (text && txt) txt.textContent = text;
+    },
+
+    _showStage(which) {
+      const cv = document.getElementById('print3dCanvas');
+      const img = document.getElementById('print3dSourceImg');
+      const empty = document.getElementById('print3dEmpty');
+      const has = !!this._mesh;
+
+      cv.classList.toggle('hidden', !(has && which !== 'src'));
+      img.classList.toggle('hidden', !(has && which === 'src'));
+      empty.classList.toggle('hidden', has);
+
+      if (has && which === 'src' && this._sourceURL) img.src = this._sourceURL;
+      if (has && which !== 'src') this.resize();
+
+      ['3d', 'top', 'src'].forEach(v => {
+        const b = document.getElementById('print3dTab' + v[0].toUpperCase() + v.slice(1));
+        if (!b) return;
+        const on = v === which;
+        b.className = 'px-4 py-2 rounded-lg text-sm font-medium transition ' +
+          (on ? 'bg-dye text-white' : 'bg-gray-100 text-ink hover:bg-gray-200');
+      });
+    },
+
+    // ---------- 视图切换 ----------
+
+    setView(v) {
+      this._view = v;
+      this._showStage(v);
+      if (!this._camera) return;
+
+      if (v === 'top') {
+        this._camera.position.set(0, 42, 0.01);
+        if (this._controls) { this._controls.enableRotate = false; this._controls.target.set(0, 0, 0); }
+      } else if (v === '3d') {
+        this.resetCamera();
+      }
+    },
+
+    resetCamera() {
+      if (!this._camera) return;
+      this._camera.position.set(0, 26, 26);
+      if (this._controls) {
+        this._controls.enableRotate = true;
+        this._controls.target.set(0, 0, 0);
+        this._controls.update();
+      }
+      this.setView('3d');
+    },
+
+    toggleSpin() {
+      this._spin = !this._spin;
+      const b = document.getElementById('print3dSpinBtn');
+      if (b) b.className = 'py-2 rounded-xl text-sm font-medium transition ' +
+        (this._spin ? 'bg-dye text-white' : 'bg-gray-100 text-ink hover:bg-gray-200');
+    },
+
+    toggleWireframe() {
+      this._wire = !this._wire;
+      const b = document.getElementById('print3dWireBtn');
+      if (b) b.className = 'py-2 rounded-xl text-sm font-medium transition ' +
+        (this._wire ? 'bg-dye text-white' : 'bg-gray-100 text-ink hover:bg-gray-200');
+      if (this._mesh) this._applyMaterial();
+    },
+
+    toggleExplode() {
+      this._explode = !this._explode;
+      const b = document.getElementById('print3dExplodeBtn');
+      if (b) b.className = 'py-2 rounded-xl text-sm font-medium transition ' +
+        (this._explode ? 'bg-dye text-white' : 'bg-gray-100 text-ink hover:bg-gray-200');
+      this._applyExplode();
+    },
+
+    /** 分解视图：把顶层纹样面抬起来，露出底板 */
+    _applyExplode() {
+      if (!this._mesh) return;
+      const g = this._mesh.geometry;
+      const d = g.userData ? g.userData.reliefDepth : 0;
+      const off = this._explode ? d * 0.9 + 2.2 : 0;
+      const pos = g.attributes.position;
+      const base = g.userData._basePos || (g.userData._basePos = Float32Array.from(pos.array));
+      for (let i = 0; i < pos.count; i++) {
+        pos.array[i * 3 + 1] = base[i * 3 + 1] + (base[i * 3 + 1] > 0.01 ? off : 0);
+      }
+      pos.needsUpdate = true;
+      g.computeVertexNormals();
+    },
+
+    // ---------- 参数 ----------
+
+    updateParam(key, value) {
+      const labels = {
+        depth: v => { this._depth = parseFloat(v); const e = document.getElementById('print3dDepthVal'); if (e) e.textContent = this._depth.toFixed(1) + ' mm'; },
+        layers: v => { this._layers = parseInt(v, 10); const e = document.getElementById('print3dLayerVal'); if (e) e.textContent = this._layers + ' 层'; },
+        tolerance: v => {
+          this._tolerance = parseInt(v, 10);
+          const e = document.getElementById('print3dTolVal');
+          if (e) e.textContent = TOLERANCE_LABEL[this._tolerance] || '标准';
+        },
+        wood: v => { this._wood = v; },
+        size: v => { this._size = parseFloat(v); }
+      };
+      if (!labels[key]) return;
+      labels[key](value);
+      // 木材/尺寸即时生效；深度/层次/简化度需要重算网格
+      if (this._heightData) this.rebuild();
+      this.updateSpec();
+    },
+
+    /** 更新右侧工艺参数表 */
+    updateSpec() {
+      const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+      const faces = this._mesh && this._mesh.geometry ? this._mesh.geometry.index.count / 3 : 0;
+      set('print3dSpecSize', this._size + ' × ' + this._size + ' cm');
+      set('print3dSpecThick', BOARD_THICKNESS.toFixed(1) + ' cm');
+      set('print3dSpecDepth', this._depth.toFixed(1) + ' mm');
+      set('print3dSpecLayer', this._layers + ' 层');
+      set('print3dSpecMesh', faces ? Math.round(faces).toLocaleString() + ' 面' : '—');
+      set('print3dSpecTime', faces ? Math.max(3, Math.round(faces / 4200) + 3) + ' 个工作日' : '—');
+      const stat = document.getElementById('print3dMeshStat');
+      if (stat) stat.textContent = faces ? Math.round(faces).toLocaleString() + ' 三角面' : '';
+    },
+
+    // ---------- 纹样加载 ----------
+
+    loadPatternById(id) {
+      const p = (typeof patternData !== 'undefined' ? patternData : []).find(x => x.id === id);
+      if (!p) return;
+      this._pattern = p;
+      const img = new Image();
+      // 项目真实纹样图路径规则
+      const candidates = [
+        `./pattern-img/${encodeURIComponent(p.ethnicity || '')}/${p.id}.jpg`,
+        `./pattern-img/${p.id}.jpg`
+      ];
+      let idx = 0;
+      img.onload = () => {
+        this._setLoading(true, '正在解析纹样轮廓…');
+        setTimeout(() => {
+          try {
+            const cv = imageToCanvas(img);
+            const hf = buildHeightField(cv);
+            // 平滑两轮，去除压缩噪点
+            hf.data = blur(hf.data, hf.w, hf.h, 2);
+            this._heightData = hf;
+            this._sourceURL = img.src;
+            this.rebuild();
+          } catch (err) {
+            console.error(err);
+            this.toast('纹样解析失败，请更换纹样或上传自定义图片');
+          } finally {
+            this._setLoading(false);
+          }
+        }, 30);
+      };
+      img.onerror = () => {
+        if (idx < candidates.length - 1) { img.src = candidates[++idx]; return; }
+        this._heightData = null;
+        this.clearMesh();
+        this._sourceURL = '';
+        this.toast('该纹样暂无实拍图，请上传自定义纹样图生成模型');
+      };
+      img.src = candidates[0];
+    },
+
+    /** 上传自定义纹样图 */
+    loadFromFile(file) {
+      if (!file || !/^image\//.test(file.type)) {
+        this.toast('请选择图片文件（PNG / JPG）');
+        return;
+      }
+      this._setLoading(true, '正在解析纹样轮廓…');
+      const reader = new FileReader();
+      reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+          setTimeout(() => {
+            try {
+              const cv = imageToCanvas(img);
+              const hf = buildHeightField(cv);
+              hf.data = blur(hf.data, hf.w, hf.h, 2);
+              this._heightData = hf;
+              this._pattern = { name: file.name, ethnicity: '自定义' };
+              this._sourceURL = e.target.result;
+              this.rebuild();
+              this.toast('自定义纹样模型已生成');
+            } catch (err) {
+              console.error(err);
+              this.toast('图片解析失败，请换一张试试');
+            } finally {
+              this._setLoading(false);
+            }
+          }, 30);
+        };
+        img.onerror = () => { this._setLoading(false); this.toast('图片无法读取'); };
+        img.src = e.target.result;
+      };
+      reader.onerror = () => { this._setLoading(false); this.toast('文件读取失败'); };
+      reader.readAsDataURL(file);
+    },
+
+    clear() {
+      this._heightData = null;
+      this._pattern = null;
+      this._sourceURL = '';
+      this.clearMesh();
+      this.updateSpec();
+    },
+
+    clearMesh() {
+      if (!this._group) return;
+      if (this._mesh) {
+        this._group.remove(this._mesh);
+        this._mesh.geometry.dispose();
+        if (this._mesh.material.map) this._mesh.material.map.dispose();
+        this._mesh.material.dispose();
+        this._mesh = null;
+      }
+      this._showStage(this._view);
+    },
+
+    /** 依据当前参数重建网格 */
+    rebuild() {
+      if (!this._heightData) return;
+      if (!this._ready && !this.init()) return;
+
+      this.clearMesh();
+
+      const hf = this._heightData;
+      const tol = TOLERANCE_PX[this._tolerance] || 2.1;
+      // 简化度越高，分段数越低
+      const segments = [220, 190, 165, 135, 105][this._tolerance] || 165;
+
+      // 平面尺寸略小于木板，形成边框
+      const boardW = this._size, boardD = this._size;
+      const planeW = this._size * 0.86, planeD = this._size * 0.86;
+
+      const geo = buildReliefGeometry(hf.data, hf.w, hf.h, {
+        segments,
+        depth: this._depth / 10,       // mm → cm
+        thick: BOARD_THICKNESS,
+        layerMix: (this._layers - 1) / 4,
+        planeW, planeD, boardW, boardD
+      });
+
+      // 木板底座（比纹样面略大，形成台阶边框）
+      const wood = WOODS[this._wood] || WOODS.pear;
+      const baseGeo = new THREE.BoxGeometry(boardW, BOARD_THICKNESS * 0.55, boardD);
+      baseGeo.translate(0, -BOARD_THICKNESS * 0.725, 0);
+      const baseTex = makeWoodTexture(wood);
+      const baseMat = new THREE.MeshStandardMaterial({
+        map: baseTex, bumpMap: baseTex, bumpScale: wood.bump,
+        roughness: wood.rough, metalness: 0.02, color: 0xffffff
+      });
+      const base = new THREE.Mesh(baseGeo, baseMat);
+      base.castShadow = true;
+      base.receiveShadow = true;
+      this._group.add(base);
+      this._base = base;
+      this._baseTex = baseTex;
+
+      // 纹样浮雕体
+      this._mesh = new THREE.Mesh(geo, null);
+      this._mesh.castShadow = true;
+      this._mesh.receiveShadow = true;
+      this._applyMaterial();
+      this._group.add(this._mesh);
+      if (this._explode) this._applyExplode();
+
+      // 相机取景
+      this._camera.position.set(0, this._size * 1.7, this._size * 1.75);
+      if (this._controls) {
+        this._controls.target.set(0, 0, 0);
+        this._controls.minDistance = this._size * 0.5;
+        this._controls.maxDistance = this._size * 6;
+        this._controls.update();
+      }
+
+      this._showStage(this._view);
+      this.updateSpec();
+    },
+
+    _applyMaterial() {
+      if (!this._mesh) return;
+      const wood = WOODS[this._wood] || WOODS.pear;
+      const tex = this._baseTex || (this._baseTex = makeWoodTexture(wood));
+      this._mesh.material = new THREE.MeshStandardMaterial({
+        map: tex,
+        bumpMap: tex,
+        bumpScale: wood.bump * 1.6,
+        roughness: this._wire ? 0.4 : wood.rough * 0.88,
+        metalness: this._wire ? 0.15 : 0.03,
+        color: this._wire ? 0x9fb8c8 : 0xffffff,
+        wireframe: this._wire,
+        side: THREE.DoubleSide
+      });
+    },
+
+    // ---------- 导出 ----------
+
+    /** 导出 STL（毫米单位，可直接切片） */
+    exportSTL() {
+      if (!this._mesh) { this.toast('请先选择纹样生成模型'); return; }
+      try {
+        const g = this._mesh.geometry;
+        const pos = g.attributes.position;
+        const index = g.index;
+        const SCALE = 10; // cm → mm
+        const triCount = index.count / 3;
+        const buf = new ArrayBuffer(84 + triCount * 50);
+        const view = new DataView(buf);
+        const header = new Uint8Array(buf, 0, 80);
+        const txt = 'Binary STL - SRXZ 3D刻板工坊';
+        for (let i = 0; i < txt.length; i++) header[i] = txt.charCodeAt(i);
+        view.setUint32(80, triCount, true);
+
+        let off = 84;
+        const pA = new THREE.Vector3(), pB = new THREE.Vector3(), pC = new THREE.Vector3();
+        const cb = new THREE.Vector3(), ab = new THREE.Vector3();
+
+        for (let i = 0; i < triCount; i++) {
+          const ia = index.array[i * 3], ib = index.array[i * 3 + 1], ic = index.array[i * 3 + 2];
+          pA.set(pos.getX(ia), pos.getY(ia), pos.getZ(ia));
+          pB.set(pos.getX(ib), pos.getY(ib), pos.getZ(ib));
+          pC.set(pos.getX(ic), pos.getY(ic), pos.getZ(ic));
+          cb.subVectors(pC, pB);
+          ab.subVectors(pA, pB);
+          cb.cross(ab).normalize();
+          view.setFloat32(off, cb.x, true);
+          view.setFloat32(off + 4, cb.y, true);
+          view.setFloat32(off + 8, cb.z, true);
+          off += 12;
+          [pA, pB, pC].forEach(p => {
+            view.setFloat32(off, p.x * SCALE, true);
+            view.setFloat32(off + 4, p.y * SCALE, true);
+            view.setFloat32(off + 8, p.z * SCALE, true);
+            off += 12;
+          });
+          view.setUint16(off, 0, true); off += 2;
+        }
+
+        const blob = new Blob([buf], { type: 'model/stl' });
+        this._download(blob, this._safeName() + '_刻板.stl');
+        this.toast('STL 已导出（毫米单位，可直接3D打印）');
+      } catch (e) {
+        console.error(e);
+        this.toast('导出失败：' + e.message);
+      }
+    },
+
+    /** 导出当前视图 PNG */
+    exportPNG() {
+      if (!this._renderer || !this._mesh) { this.toast('请先选择纹样生成模型'); return; }
+      try {
+        // 临时切到3D 视图渲染
+        const prev = this._view;
+        this.setView('3d');
+        this._renderer.render(this._scene, this._camera);
+        this._renderer.domElement.toBlob(blob => {
+          if (blob) {
+            this._download(blob, this._safeName() + '_预览图.png');
+            this.toast('预览图已保存');
+          } else this.toast('图片导出失败');
+        }, 'image/png');
+        if (prev === 'src') this._view = 'src';
+      } catch (e) {
+        console.error(e);
+        this.toast('图片导出失败');
+      }
+    },
+
+    _safeName() {
+      const n = this._pattern && this._pattern.name ? this._pattern.name : '纹样';
+      return String(n).replace(/[\\/:*?"<>|]/g, '');
+    },
+
+    _download(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    },
+
+    /** 提交制作：把当前配置写入订单摘要并提示 */
+    openOrder() {
+      if (!this._mesh) { this.toast('请先选择纹样生成刻板模型'); return; }
+      const p = this._pattern || {};
+      const faces = Math.round(this._mesh.geometry.index.count / 3);
+      const msg = '【刻板订单】' + (p.name || '自定义纹样') + '｜' +
+        this._size + '×' + this._size + 'cm｜' + (WOODS[this._wood] || {}).name + '｜' +
+        '深' + this._depth.toFixed(1) + 'mm｜' + this._layers + '层｜' +
+        faces.toLocaleString() + '面';
+      this.toast(msg, 5200);
+      if (typeof showToast === 'function') showToast(msg);
+    },
+
+    toast(msg, dur) {
+      if (typeof showToast === 'function') { showToast(msg); return; }
+      console.log('[print3d]', msg);
+    }
+  };
+
+  // ==================== 对外暴露 ====================
+
+  // 替换 index.html 中的占位桩，并重放加载期间挂起的调用
+  const prev = global.print3d;
+  global.print3d = print3d;
+
+  if (prev && prev._stub && Array.isArray(prev._pending)) {
+    // 若加载期间用户已选过纹样，优先处理该选择
+    for (let i = prev._pending.length - 1; i >= 0; i--) {
+      const [name, args] = prev._pending[i];
+      if (name === 'loadPatternById' && args[0]) {
+        try { print3d.loadPatternById(args[0]); } catch (e) { console.warn(e); }
+        break;
+      }
+    }
+  }
+  // 若脚本加载时已停留在刻板页，直接挂载场景
+  const pg = document.getElementById('page-print3d');
+  if (pg && pg.classList.contains('active')) setTimeout(() => print3d.onShow(), 60);
+
+  // 页面切换时挂载/卸载场景
+  const origNavigate = global.navigateTo;
+  if (typeof origNavigate === 'function' && !origNavigate.__print3dHooked) {
+    const hooked = function (page, e) {
+      const r = origNavigate.apply(this, arguments);
+      if (page === 'print3d') setTimeout(() => print3d.onShow(), 120);
+      else print3d.onHide();
+      return r;
+    };
+    hooked.__print3dHooked = true;
+    global.navigateTo = hooked;
+  }
+
+  // 上传入口（脚本以 module 延迟执行，DOM 已就绪，但仍做一次兜底检查）
+  const bindUpload = () => {
+    const up = document.getElementById('print3dUpload');
+    if (up && !up.__bound) {
+      up.__bound = true;
+      up.addEventListener('change', e => {
+        const f = e.target.files && e.target.files[0];
+        if (f) print3d.loadFromFile(f);
+        e.target.value = '';
+      });
+    }
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindUpload);
+  } else {
+    bindUpload();
+  }
+
+  // 窗口尺寸变化自适应
+  let rt;
+  window.addEventListener('resize', () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => {
+      const pg = document.getElementById('page-print3d');
+      if (pg && pg.classList.contains('active')) print3d.resize();
+    }, 160);
+  });
+
+})(window);
+
+export default print3d;
+export { print3d };

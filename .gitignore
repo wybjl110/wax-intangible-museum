@@ -1,0 +1,75 @@
+# ========== 敏感配置（绝不入库）==========
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.json
+config.local.*
+
+# ========== Python ==========
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ========== Node / 前端构建 ==========
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.cache/
+.next/
+.nuxt/
+.vite/
+*.tsbuildinfo
+
+# ========== 数据库（运行时生成，不入库）==========
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*-wal
+*-shm
+
+# ========== 编辑器 / 系统 ==========
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ========== 日志与临时文件 ==========
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.bak
+*.orig
+
+# ========== 操作系统垃圾 ==========
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# ========== 本地私有目录（不公开的知识库原图）==========
+# 如需协作共享这些素材，改为显式取消注释
+# frontend/public/database/
+# frontend/public/chroma_konwledge/

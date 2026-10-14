@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>非遗豆染 - 蓝白之间的千年技艺</title>
+    <!-- 引入Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入Font Awesome图标 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- 自定义Tailwind配置 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        douyin: '#1e3a5f',    // 改为豆染深蓝作为主题色
+                        dark: '#121212',
+                        'dark-800': '#1a1a1a',
+                        'dark-700': '#2d2d2d',
+                        indigo: {
+                            deep: '#1a2f4a',
+                            mid: '#2c5282',
+                            light: '#3a6da5',
+                        },
+                        cream: '#fdfaf3',
+                    },
+                    fontFamily: {
+                        sans: ['PingFang SC', 'Noto Sans SC', 'system-ui', 'sans-serif'],
+                        serif: ['Noto Serif SC', 'STSong', 'serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 融合代码A的豆染背景纹理和装饰样式 */
+        body {
+            background-color: #f5f0e8;
+            background-image:
+                repeating-linear-gradient(45deg,
+                    transparent,
+                    transparent 18px,
+                    rgba(30, 58, 95, 0.03) 18px,
+                    rgba(30, 58, 95, 0.03) 20px),
+                repeating-linear-gradient(-45deg,
+                    transparent,
+                    transparent 18px,
+                    rgba(30, 58, 95, 0.03) 18px,
+                    rgba(30, 58, 95, 0.03) 20px),
+                radial-gradient(circle at 25% 25%, rgba(200, 180, 140, 0.08) 1px, transparent 1px),
+                radial-gradient(circle at 75% 75%, rgba(200, 180, 140, 0.06) 1px, transparent 1px);
+            background-size:
+                60px 60px,
+                60px 60px,
+                30px 30px,
+                30px 30px;
+            background-position: 0 0, 0 0, 0 0, 15px 15px;
+        }
+        /* 豆染视频播放器专属样式（来自代码A） */
+        .player-section {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 8px 32px rgba(26, 47, 74, 0.18);
+            overflow: hidden;
+            border: 3px solid #1a2f4a;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+        .player-section::before {
+            content: '';
+            position: absolute;
+            top: -3px;
+            left: -3px;
+            right: -3px;
+            bottom: -3px;
+            border-radius: 20px;
+            pointer-events: none;
+            z-index: 5;
+            border: 2px dashed rgba(201, 169, 110, 0.4);
+            outline: 1px solid rgba(30, 58, 95, 0.15);
+            outline-offset: -8px;
+        }
+        .corner-ornament {
+            position: absolute;
+            width: 36px;
+            height: 36px;
+            pointer-events: none;
+            z-index: 6;
+            opacity: 0.7;
+        }
+        .corner-ornament::before,
+        .corner-ornament::after {
+            content: '';
+            position: absolute;
+            background: #2c5282;
+            border-radius: 2px;
+        }
+        .corner-ornament.top-left { top: 12px; left: 12px; }
+        .corner-ornament.top-right { top: 12px; right: 12px; }
+        .corner-ornament.bottom-left { bottom: 12px; left: 12px; }
+        .corner-ornament.bottom-right { bottom: 12px; right: 12px; }
+        .corner-ornament.top-left::before { width: 28px; height: 4px; top: 0; left: 0; }
+        .corner-ornament.top-left::after { width: 4px; height: 28px; top: 0; left: 0; }
+        .corner-ornament.top-right::before { width: 28px; height: 4px; top: 0; right: 0; }
+        .corner-ornament.top-right::after { width: 4px; height: 28px; top: 0; right: 0; }
+        .corner-ornament.bottom-left::before { width: 28px; height: 4px; bottom: 0; left: 0; }
+        .corner-ornament.bottom-left::after { width: 4px; height: 28px; bottom: 0; left: 0; }
+        .corner-ornament.bottom-right::before { width: 28px; height: 4px; bottom: 0; right: 0; }
+        .corner-ornament.bottom-right::after { width: 4px; height: 28px; bottom: 0; right: 0; }
+        .corner-ornament .dot {
+            position: absolute;
+            width: 7px;
+            height: 7px;
+            background: #c9a96e;
+            border-radius: 50%;
+        }
+        .corner-ornament.top-left .dot { top: 6px; left: 22px; }
+        .corner-ornament.top-right .dot { top: 6px; right: 22px; }
+        .corner-ornament.bottom-left .dot { bottom: 6px; left: 22px; }
+        .corner-ornament.bottom-right .dot { bottom: 6px; right: 22px; }
+        .player-inner {
+            position: relative;
+            background: #000;
+            aspect-ratio: 16 / 9;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .player-inner video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            background: #0a0a0a;
+        }
+        .video-poster-overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(160deg, #1a2f4a 0%, #1e3a5f 50%, #162d45 100%);
+            cursor: pointer;
+            transition: opacity 0.5s ease;
+            z-index: 3;
+        }
+        .video-poster-overlay.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+        .poster-content {
+            text-align: center;
+            color: #fdfaf3;
+        }
+        .poster-pattern {
+            position: absolute;
+            inset: -60px;
+            pointer-events: none;
+            opacity: 0.12;
+            background: radial-gradient(circle at 30% 30%, #ffffff 1px, transparent 1px),
+                        radial-gradient(circle at 70% 70%, #ffffff 1.5px, transparent 1.5px);
+            background-size: 40px 40px, 50px 50px;
+            animation: slowDrift 20s linear infinite;
+        }
+        @keyframes slowDrift {
+            0% { transform: translate(0, 0); }
+            50% { transform: translate(8px, -6px); }
+            100% { transform: translate(0, 0); }
+        }
+        .poster-play-btn {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.9);
+            border: 3px solid #c9a96e;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 16px;
+            transition: all 0.3s ease;
+            box-shadow: 0 0 40px rgba(201, 169, 110, 0.3);
+        }
+        .poster-play-btn:hover {
+            transform: scale(1.08);
+            background: #fff;
+        }
+        .poster-play-btn::after {
+            content: '';
+            display: block;
+            width: 0;
+            height: 0;
+            border-left: 26px solid #1a2f4a;
+            border-top: 16px solid transparent;
+            border-bottom: 16px solid transparent;
+            margin-left: 5px;
+        }
+        .poster-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            font-family: 'Noto Serif SC', 'STSong', serif;
+            text-shadow: 0 2px 8px rgba(0,0,0,0.5);
+        }
+        .video-info-bar {
+            padding: 16px 20px;
+            background: #fefcf7;
+            border-top: 2px solid #f0ebe0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+        }
+        .badge-nonheritage {
+            background: #1a2f4a !important;
+            color: #fff !important;
+            border: none !important;
+            font-weight: 500;
+            letter-spacing: 0.06em !important;
+        }
+        /* 剧集列表样式（适配右侧栏） */
+        .episodes-sidebar-custom {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 2px 12px rgba(26,47,74,0.08);
+            overflow: hidden;
+            border: 2px solid #e8e0d4;
+            display: flex;
+            flex-direction: column;
+            height: auto;
+            max-height: calc(100vh - 120px);
+        }
+        .episodes-list {
+            list-style: none;
+            overflow-y: auto;
+            flex: 1;
+            scrollbar-width: thin;
+        }
+        .episode-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 12px 16px;
+            cursor: pointer;
+            transition: all 0.2s;
+            border-left: 4px solid transparent;
+            margin: 2px 8px;
+            border-radius: 0 12px 12px 0;
+        }
+        .episode-item:hover {
+            background: #fdfaf3;
+            border-left-color: #dcc59a;
+        }
+        .episode-item.active {
+            background: #fefcf7;
+            border-left-color: #2c5282;
+            box-shadow: inset 0 0 0 1px rgba(30,58,95,0.08);
+        }
+        .ep-number {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: #f5f0e8;
+            color: #2c5282;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            flex-shrink: 0;
+        }
+        .episode-item.active .ep-number {
+            background: #2c5282;
+            color: white;
+        }
+        .ep-title-text {
+            font-size: 0.9rem;
+            font-weight: 500;
+            color: #1a1a1a;
+        }
+        .ep-duration {
+            font-size: 0.7rem;
+            color: #999;
+        }
+        .knowledge-card {
+            background: white;
+            border-radius: 20px;
+            padding: 20px;
+            border: 1px solid #e8e0d4;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+        .knowledge-icon {
+            font-size: 2rem;
+            background: #fdfaf3;
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #e8e0d4;
+        }
+        .knowledge-text h4 {
+            font-size: 1rem;
+            color: #1a2f4a;
+            font-weight: 600;
+            font-family: 'Noto Serif SC', serif;
+        }
+        .knowledge-text p {
+            font-size: 0.8rem;
+            color: #4a4a4a;
+        }
+        .knowledge-tag {
+            background: #1a2f4a;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.7rem;
+        }
+        .scrollbar-hide {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        .scrollbar-hide::-webkit-scrollbar {
+            display: none;
+        }
+    </style>
+</head>
+<body class="font-sans text-gray-900 overflow-hidden">
+    <div class="flex h-screen">
+        <!-- 左侧侧边栏 (保留B的布局，主题微调) -->
+        <aside class="w-20 md:w-24 bg-white/90 backdrop-blur-sm border-r border-gray-200 flex flex-col items-center py-4 space-y-6">
+            <div class="flex items-center justify-center mb-2">
+                <i class="fa-solid fa-seedling text-2xl text-indigo-deep"></i>
+                <span class="ml-1 font-bold text-lg hidden md:block text-indigo-deep">豆染精选</span>
+            </div>
+            <nav class="flex flex-col items-center space-y-6 w-full">
+                <a href="#" class="flex flex-col items-center space-y-1 text-indigo-deep font-medium">
+                    <i class="fa-solid fa-film text-xl"></i>
+                    <span class="text-xs">纪录片</span>
+                </a>
+                <a href="#" class="flex flex-col items-center space-y-1 text-gray-600 hover:text-indigo-deep transition-colors">
+                    <i class="fa-solid fa-compass text-xl"></i>
+                    <span class="text-xs">发现</span>
+                </a>
+                <a href="#" class="flex flex-col items-center space-y-1 text-gray-600 hover:text-indigo-deep transition-colors">
+                    <i class="fa-solid fa-palette text-xl"></i>
+                    <span class="text-xs">纹样库</span>
+                </a>
+                <a href="#" class="flex flex-col items-center space-y-1 text-gray-600 hover:text-indigo-deep transition-colors">
+                    <i class="fa-solid fa-heart text-xl"></i>
+                    <span class="text-xs">收藏</span>
+                </a>
+                <a href="#" class="flex flex-col items-center space-y-1 text-gray-600 hover:text-indigo-deep transition-colors">
+                    <i class="fa-solid fa-user text-xl"></i>
+                    <span class="text-xs">我的</span>
+                </a>
+            </nav>
+            <div class="mt-auto p-3 bg-indigo-50 rounded-lg text-center w-18 mx-2">
+                <i class="fa-solid fa-droplet text-indigo-deep text-lg mb-1"></i>
+                <p class="text-xs text-gray-700 mb-2">非遗传承</p>
+                <button class="bg-indigo-deep text-white text-xs px-3 py-1.5 rounded-full w-full">
+                    了解豆染
+                </button>
+            </div>
+        </aside>
+
+        <!-- 主内容区 -->
+        <main class="flex-1 flex flex-col overflow-hidden">
+            <!-- 顶部导航栏（保留B结构，文字改为豆染分类） -->
+            <header class="h-16 bg-white/90 border-b border-gray-200 flex items-center justify-between px-6">
+                <div class="flex space-x-6 overflow-x-auto scrollbar-hide">
+                    <a href="#" class="text-indigo-deep font-medium border-b-2 border-indigo-deep pb-1">全部</a>
+                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">历史源流</a>
+                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">工艺材料</a>
+                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">制作流程</a>
+                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">经典纹样</a>
+                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">传承人物</a>
+                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">创新发展</a>
+                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">蓝染技艺</a>
+                </div>
+                <div class="flex items-center w-1/3 max-w-md">
+                    <input type="text" placeholder="搜索豆染纪录片、传承人..." class="w-full px-4 py-2 bg-gray-100 rounded-l-full border-none focus:outline-none focus:ring-2 focus:ring-indigo-deep/50">
+                    <button class="bg-gray-100 px-4 py-2 rounded-r-full hover:bg-gray-200"><i class="fa-solid fa-magnifying-glass text-gray-600"></i></button>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <button class="text-gray-600 hover:text-indigo-deep"><i class="fa-regular fa-gem"></i><span class="text-xs ml-1">支持非遗</span></button>
+                    <button class="text-gray-600 hover:text-indigo-deep"><i class="fa-regular fa-bell"></i></button>
+                    <button class="bg-indigo-deep text-white px-4 py-2 rounded-full hover:bg-indigo-800">登录</button>
+                </div>
+            </header>
+
+            <!-- 内容区域 -->
+            <div class="flex-1 flex overflow-hidden">
+                <!-- 左侧视频区+推荐网格 -->
+                <div class="flex-1 overflow-y-auto scrollbar-hide p-6">
+                    <!-- 豆染主视频播放器（代码A的核心，保留B的布局位置） -->
+                    <div class="player-section mb-8">
+                        <div class="corner-ornament top-left"><span class="dot"></span></div>
+                        <div class="corner-ornament top-right"><span class="dot"></span></div>
+                        <div class="corner-ornament bottom-left"><span class="dot"></span></div>
+                        <div class="corner-ornament bottom-right"><span class="dot"></span></div>
+                        <div class="player-inner">
+                            <video id="mainVideo" src="" preload="metadata" playsinline controls controlsList="nodownload" class="w-full h-full"></video>
+                            <div class="video-poster-overlay" id="posterOverlay">
+                                <div class="poster-pattern"></div>
+                                <div class="poster-content">
+                                    <div class="poster-play-btn" id="posterPlayBtn"></div>
+                                    <div class="poster-title">非遗豆染纪录片</div>
+                                    <div class="poster-subtitle">点击探索 · 蓝白之间的千年技艺</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="video-info-bar">
+                            <div class="current-episode-info">
+                                <h3 id="currentEpTitle" class="font-serif text-indigo-deep font-bold">第1集：豆染的起源与历史</h3>
+                                <p id="currentEpDesc" class="text-sm text-gray-500">追溯豆染技艺的千年源流，探寻蓝白之美的文化根脉</p>
+                            </div>
+                            <div class="video-meta flex gap-3">
+                                <span class="badge-nonheritage px-3 py-1 rounded-full text-xs">🏛 国家级非遗</span>
+                                <span id="currentEpDuration" class="bg-gray-100 px-3 py-1 rounded-full text-xs">约 15 分钟</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 豆染知识卡片（来自代码A） -->
+                    <div class="knowledge-card">
+                        <div class="knowledge-icon">🫘</div>
+                        <div class="knowledge-text">
+                            <h4>什么是豆染？</h4>
+                            <p>豆染是中国传统印染技艺，以<strong class="text-indigo-deep">黄豆粉与石灰</strong>混合作为防染剂，在棉布上绘制图案后浸入<strong class="text-indigo-deep">靛蓝染液</strong>，染成后刮去防染剂，呈现<strong>蓝底白花</strong>的独特纹样。流传于贵州、湖南等地，是珍贵的非物质文化遗产。</p>
+                        </div>
+                        <span class="knowledge-tag">非遗传承</span>
+                    </div>
+
+                    <!-- 下方推荐网格（展示豆染作品/纹样） -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                        <div class="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-lg transition">
+                            <div class="relative aspect-video"><img src="https://picsum.photos/id/104/400/225" alt="豆染纹样" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">豆染·蝴蝶纹</span></div>
+                        </div>
+                        <div class="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-lg transition">
+                            <div class="relative aspect-video"><img src="https://picsum.photos/id/20/400/225" alt="豆染工具" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">黄豆粉+石灰</span></div>
+                        </div>
+                        <div class="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-lg transition">
+                            <div class="relative aspect-video"><img src="https://picsum.photos/id/30/400/225" alt="靛蓝染缸" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">古法靛蓝</span></div>
+                        </div>
+                        <div class="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-lg transition">
+                            <div class="relative aspect-video"><img src="https://picsum.photos/id/152/400/225" alt="豆染成品" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">蓝底白花</span></div>
+                        </div>
+                        <div class="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-lg transition">
+                            <div class="relative aspect-video"><img src="https://picsum.photos/id/42/400/225" alt="传承人" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">手工艺人</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右侧推荐栏：替换为豆染剧集列表（代码A的精髓） -->
+                <aside class="w-80 bg-white/90 border-l border-gray-200 overflow-y-auto p-4 hidden lg:block">
+                    <div class="episodes-sidebar-custom">
+                        <div class="bg-gradient-to-r from-indigo-deep to-indigo-mid text-white p-4 font-bold flex justify-between items-center">
+                            <span><i class="fa-solid fa-list-ul mr-2"></i> 豆染纪录片 · 剧集</span>
+                            <span class="text-xs bg-white/20 px-2 py-1 rounded-full">共6集</span>
+                        </div>
+                        <ul class="episodes-list" id="episodesList">
+                            <!-- 动态注入 -->
+                        </ul>
+                    </div>
+                    <!-- 额外豆染小知识 -->
+                    <div class="mt-4 p-3 bg-amber-50 rounded-xl border border-amber-100 text-xs text-gray-700">
+                        <i class="fa-solid fa-info-circle text-indigo-deep mr-1"></i> 豆染防染剂需用黄豆粉和石灰按比例调配，图案全凭手工描绘，每一件都是孤品。
+                    </div>
+                </aside>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // ---------- 豆染剧集数据（来自代码A，第一集使用本地路径）--------
+        const episodesData = [{
+            id: 1,
+            title: '豆染的起源与历史',
+            desc: '追溯豆染技艺的千年源流，探寻蓝白之美的文化根脉',
+            duration: '约 15 分钟',
+            videoUrl: '../chroma_knowledge/batik/batik-video-ep1/batik-ai.mp4',
+            badge: '起源篇'
+        }, {
+            id: 2,
+            title: '豆染的材料与工具',
+            desc: '认识黄豆粉、石灰、靛蓝染液等传统材料与制作工具',
+            duration: '约 12 分钟',
+            videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
+            badge: '材料篇'
+        }, {
+            id: 3,
+            title: '豆染的制作工艺流程',
+            desc: '从调浆、绘花、染色到去浆，完整呈现豆染制作全过程',
+            duration: '约 20 分钟',
+            videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+            badge: '工艺篇'
+        }, {
+            id: 4,
+            title: '豆染经典纹样赏析',
+            desc: '铜钱纹、万字纹、蝴蝶纹……解读豆染图案背后的文化寓意',
+            duration: '约 16 分钟',
+            videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
+            badge: '纹样篇'
+        }, {
+            id: 5,
+            title: '豆染传承人故事',
+            desc: '走进豆染传承人的世界，聆听他们守护传统技艺的动人故事',
+            duration: '约 18 分钟',
+            videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
+            badge: '人物篇'
+        }, {
+            id: 6,
+            title: '豆染的创新与发展',
+            desc: '当传统豆染遇见现代设计，古老技艺在当代焕发新生',
+            duration: '约 14 分钟',
+            videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4',
+            badge: '创新篇'
+        }];
+
+        const mainVideo = document.getElementById('mainVideo');
+        const posterOverlay = document.getElementById('posterOverlay');
+        const posterPlayBtn = document.getElementById('posterPlayBtn');
+        const episodesListEl = document.getElementById('episodesList');
+        const currentEpTitle = document.getElementById('currentEpTitle');
+        const currentEpDesc = document.getElementById('currentEpDesc');
+        const currentEpDuration = document.getElementById('currentEpDuration');
+
+        let currentEpisodeId = 1;
+        let isVideoPlaying = false;
+
+        function renderEpisodesList() {
+            episodesListEl.innerHTML = '';
+            episodesData.forEach(ep => {
+                const li = document.createElement('li');
+                li.className = `episode-item ${ep.id === currentEpisodeId ? 'active' : ''}`;
+                li.setAttribute('data-id', ep.id);
+                li.innerHTML = `
+                    <span class="ep-number">${ep.id}</span>
+                    <div class="flex-1">
+                        <div class="ep-title-text">第${ep.id}集 · ${ep.title}</div>
+                        <div class="ep-duration">${ep.duration}</div>
+                        <span class="text-[10px] bg-gray-100 px-2 py-0.5 rounded-full mt-1 inline-block">${ep.badge}</span>
+                    </div>
+                `;
+                li.addEventListener('click', () => switchEpisode(ep.id));
+                episodesListEl.appendChild(li);
+            });
+        }
+
+        function switchEpisode(episodeId) {
+            const ep = episodesData.find(e => e.id === episodeId);
+            if (!ep) return;
+            currentEpisodeId = episodeId;
+            mainVideo.src = ep.videoUrl;
+            mainVideo.load();
+            posterOverlay.classList.remove('hidden');
+            isVideoPlaying = false;
+            updateInfoBar(ep);
+            updateActiveEpisode();
+        }
+
+        function updateInfoBar(ep) {
+            currentEpTitle.textContent = `第${ep.id}集：${ep.title}`;
+            currentEpDesc.textContent = ep.desc;
+            currentEpDuration.textContent = ep.duration;
+        }
+
+        function updateActiveEpisode() {
+            document.querySelectorAll('.episode-item').forEach(item => {
+                const id = parseInt(item.getAttribute('data-id'));
+                if (id === currentEpisodeId) item.classList.add('active');
+                else item.classList.remove('active');
+            });
+        }
+
+        function playVideo() {
+            mainVideo.play().then(() => {
+                posterOverlay.classList.add('hidden');
+                isVideoPlaying = true;
+            }).catch(err => {
+                console.warn('播放失败:', err);
+                posterOverlay.classList.remove('hidden');
+            });
+        }
+
+        // 事件绑定
+        posterPlayBtn.addEventListener('click', playVideo);
+        posterOverlay.addEventListener('click', playVideo);
+        mainVideo.addEventListener('play', () => {
+            posterOverlay.classList.add('hidden');
+            isVideoPlaying = true;
+        });
+        mainVideo.addEventListener('pause', () => { isVideoPlaying = false; });
+        mainVideo.addEventListener('ended', () => {
+            isVideoPlaying = false;
+            posterOverlay.classList.remove('hidden');
+            const currentIndex = episodesData.findIndex(e => e.id === currentEpisodeId);
+            if (currentIndex < episodesData.length - 1) {
+                setTimeout(() => {
+                    switchEpisode(episodesData[currentIndex + 1].id);
+                    setTimeout(playVideo, 500);
+                }, 1500);
+            }
+        });
+
+        // 初始化
+        function init() {
+            renderEpisodesList();
+            const firstEp = episodesData[0];
+            mainVideo.src = firstEp.videoUrl;
+            mainVideo.load();
+            updateInfoBar(firstEp);
+        }
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+# ============================================
+# 统一换行符，避免 Windows/macOS/Linux 混用导致的
+# 整文件 diff、无意义提交与潜在解析问题
+
+# 默认：文本文件统一用 LF，仓库内存储 LF
+* text=auto eol=lf
+# 明确指定为文本的文件类型
+*.py      text eol=lf
+*.js      text eol=lf
+*.json    text eol=lf
+*.html    text eol=lf
+*.css     text eol=lf
+*.md      text eol=lf
+*.txt     text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.xml     text eol=lf
+*.svg     text eol=lf
+# Windows 批处理必须用 CRLF，否则 cmd.exe 无法正确解析
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+# 二进制文件，禁止行尾转换与 diff
+*.jpg      binary
+*.jpeg     binary
+*.png      binary
+*.gif      binary
+*.ico      binary
+*.webp     binary
+*.bmp      binary
+*.mp4      binary
+*.mov      binary
+*.mp3      binary
+*.wav      binary
+*.pdf      binary
+*.zip      binary
+*.rar      binary
+*.7z       binary
+*.db       binary
+*.sqlite   binary
+*.sqlite3  binary
+*.so       binary
+*.dll      binary
+*.woff     binary
+*.woff2    binary
+*.ttf      binary
+*.eot      binary
+# 依赖锁文件不做行尾转换（保持上游原样）
+package-lock.json -text
+yarn.lock        -text
+pnpm-lock.yaml   -text
+frontend/public/database/batik-pattern/** filter=lfs diff=lfs merge=lfs -text
+frontend/public/database/cultural-product/** filter=lfs diff=lfs merge=lfs -text
