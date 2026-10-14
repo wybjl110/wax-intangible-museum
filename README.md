@@ -90,7 +90,11 @@ python server.py                       # 监听 0.0.0.0，局域网可访问
 | 板边倒角 | 0~20 mm | 吃掉整个板面 |
 | 数值 | 有限（非 NaN/Inf） | 静默污染整片几何 |
 
-**上传限制**：单图 ≤ 8MB，超出返回 413；解码后最长边压到 1024px（JPEG 用 `draft` 快速缩放）。
+**上传限制**：单图 ≤ **32MB**，超出返回 413；解码后最长边压到 1024px（JPEG 用 `draft` 快速缩放）。
+
+> 32MB 这个数字来自实测：项目内 64 张真实纹样素材中有 6 张是 20~25MB 的
+> 4080x3072 原图（`621.jpg` 24.7MB 等）。前端路径本身安全（`imageToCanvas`
+> 已压到最长边 420px，到达后端通常 < 1MB），此上限是为接口被直连调用时兜底。
 
 **异常处理**：所有异常统一转 JSON 返回（400/413/422/500），绝不把堆栈或内部路径泄露给前端。
 
@@ -99,13 +103,33 @@ python server.py                       # 监听 0.0.0.0，局域网可访问
 
 ### 部署前压测
 
+**第一关（最重要）：真实纹样素材验证**
+
 ```bash
-python stress_test.py 8 4# 进程内并发 + 边界输入 + 参数越界（28 项）
-python http_stress.py 10 4     # 真实 HTTP 端到端（真实 socket）
-python prod_stress.py 12 5     # 生产 waitress 模式并发
+python verify_real.py               # 用项目内 64 张真实纹样图跑全链路
 ```
 
-三者都必须全绿才能上线。
+>⚠️ **任何涉及图像处理的改动，必须先跑这一关。**
+> 其余测试全部基于合成图（二值、对称、无噪声、对比度 1.0），
+> 而真实照片偏灰暗、有阴影与噪点、对比度约 0.85、部分是 20MB+ 原图。
+> **合成图通过 ≠ 真实可用** —— 历史上 upload 上限拍脑袋定为 8MB，
+> 就是因为只用合成图验证，直到跑真实素材才发现 64 张里有 6 张超限。
+
+**其余关卡**
+
+```bash
+python verify_board_backend.py      # 几何自检（63 项断言）
+python audit_deep.py                # 深度审查 4 轮（集成/极端/恶意/逻辑对抗）
+python audit_params.py              # 五维参数与几何核查
+python audit_sync.py                # 参数同步 + 复杂纹样稳定性
+python audit_fault.py               # 退化输入压测（29 项）
+python stress_test.py 8 4           # 进程内并发 + 边界输入 + 参数越界（28 项）
+python http_stress.py 10 4          # 真实 HTTP 端到端（真实 socket）
+python prod_stress.py 12 5          # 生产 waitress 模式并发
+python verify_deploy.py             # 部署完整性
+```
+
+全部全绿才能上线。
 
 ---
 
@@ -122,7 +146,12 @@ python prod_stress.py 12 5     # 生产 waitress 模式并发
 ├── requirements.txt           # Python 依赖
 ├── diagnose_ai.py             # AI 生图链路分层诊断工具
 ├── verify_deploy.py           # 部署完整性自检
+├── verify_real.py             # 真实纹样素材全链路验证（64 张真实图）★ 第一关
 ├── verify_board_backend.py    # 刻板后端自检（63 项断言）
+├── audit_deep.py              # 深度审查（4 轮：集成/极端/恶意/逻辑对抗）
+├── audit_params.py            # 五维参数与几何核查
+├── audit_sync.py              # 参数同步 + 复杂纹样稳定性
+├── audit_fault.py             # 退化输入压测（29 项）
 ├── stress_test.py             # 并发/边界压测（进程内）
 ├── http_stress.py             # 真实 HTTP 端到端压测
 ├── prod_stress.py             # 生产 waitress 模式压测
