@@ -62,17 +62,25 @@ python server.py
 ```
 .
 ├── server.py                  # Flask 主服务（API + 静态资源）
+├── board_carver.py            # 刻板建模核心（高度场 → 一体式闭合几何）
+├── board_export.py            # 刻板导出（glTF 2.0 / 二进制 STL）
+├── carve_api.py               # 刻板 HTTP 接口 + 参数哈希缓存
 ├── requirements.txt           # Python 依赖
 ├── diagnose_ai.py             # AI 生图链路分层诊断工具
 ├── verify_deploy.py           # 部署完整性自检（命名/编码/密钥/引用/路由）
+├── verify_board_backend.py    # 刻板后端自检（闭合性/法线/导出）
 ├── .env.example               # 配置模板（复制为 .env 使用）
 ├── vercel.json                # Vercel 部署配置
 │
 ├── frontend/public/
 │   ├── pages/
-│   │   ├── index.html         # 主站（单文件 SPA：首页/纹样库/AI工坊/商城/3D刻板/账户）
-│   │   ├── js/               # three.module.js、OrbitControls、print3d-studio
-│   │   ├── pattern-img/       # 纹样实拍图（buyizu / miaozu / dongzu…拼音目录）
+│   │   ├── index.html         # 主站（单文件 SPA）
+│   │   ├── js/
+│   │   │   ├── print3d-studio.js      # 3D 刻板引擎（渲染 + 交互 + GLB 解析）
+│   │   │   ├── verify_board_geometry.mjs  # 前端几何自检
+│   │   │   ├── three.module.js
+│   │   │   └── OrbitControls.module.js
+│   │   ├── pattern-img/       # 纹样实拍图（按民族拼音分目录）
 │   │   ├── jpg/               # Logo 等素材
 │   │   └── resource/          # 视频等媒体资源
 │   │
@@ -89,7 +97,7 @@ python server.py
 │   │
 │   └── build_rag_db.py/       # RAG 知识库构建脚本（独立工具）
 │
-└── srxz.db# SQLite 数据库（运行时生成，不入库）
+└── srxz.db                    # SQLite 数据库（运行时生成，不入库）
 ```
 
 > **命名规范**：所有目录与文件名统一使用 ASCII（英文/拼音/数字/连字符），
@@ -118,7 +126,7 @@ python server.py
 | **纹样库** | 458 种独家授权纹样，按民族/工艺/分类检索，含确权状态与详情 |
 | **AI 工坊** | 豆包 Seedream 文生图（2K），失败时降级本地纹样渲染 |
 | **授权商城** | 单纹样 / 企业定制 / 年度订阅 / 数据 API 四档授权 |
-| **3D 刻板** | 纹样图 → 位移浮雕网格 → 木纹材质实时渲染，可导出 STL 直接 3D 打印 |
+| **3D 刻板** | 纹样图 → 高度场 → **一体式闭合刻板实体**（Python 后端建模）。阴刻工艺，导出 STL 可直接 3D 打印 |
 | **传承课程** | 豆染技艺系统课程 |
 | **数据大屏** | 纹样数字化进程与授权运营可视化 |
 | **个人账户** | 订单、收藏、资料、头像、账号安全（登录态存localStorage） |
@@ -154,6 +162,54 @@ A：需支持 WebGL 的浏览器。若控制台报 THREE 未加载，检查 `pag
 
 ---
 
+## 3D 刻板架构
+
+**重计算在后端，渲染与交互在前端。** 拖动参数不再阻塞主线程。
+
+```
+用户选纹样 / 调参数
+      ↓
+POST /api/carve/board← Python(numpy) 重采样→建网格→导出 glTF
+      ↓ X-Build-Ms 响应头告知构建耗时
+前端 parseGLB() 解析二进制 → Three.js 渲染（旋转/缩放/俯视刻纹/全屏）
+      ↓
+POST /api/carve/stl        ← 同一份几何导出二进制 STL（cm→mm）
+```
+
+### 刻板几何构成（单一闭合流形）
+
+1. **顶面** boardW×boardD，纹样处向下凹陷 `-depth × h`
+2. **侧壁** 顶面边界环 → 底面（四周留 7.5%，smoothstep 衰减到 0 保证无缝）
+3. **底面** 扇形三角化（中心点 + 下缘环）
+
+关键约束：侧壁上缘与底面**复用相邻区域的边界顶点**。若新建同位置顶点，
+索引不同即拓扑断开 → STL 切片出现开放边、模型不可打印。
+
+### 接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/carve/board` | 纹样图 + 参数 → glTF 2.0 二进制 |
+| POST | `/api/carve/stl` | 同参数 → 二进制 STL（3D 打印） |
+| GET | `/api/carve/health` | 健康检查 + 缓存统计 |
+
+请求参数（multipart form）：
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `image` | 必填 | 纹样图文件 |
+| `tolerance` | 2 | 简化度 0~4，决定网格分段 220~105 |
+| `depth` | 2.5 | 刻纹深度 mm |
+| `layers` | 3 | 刻纹层次 1~5 |
+| `boardW` / `boardD` | 15 | 成品尺寸 cm |
+
+响应头 `X-Build-Ms` / `X-Face-Count` / `X-Closed` / `X-Cache` 便于排查。
+
+**后端不可用时自动回退前端本地建模**（静态部署场景），功能不中断。
+参数哈希缓存（LRU 24 条）避免重复计算。
+
+---
+
 ## 部署前自检
 
 上传 GitHub 前建议跑一次完整校验：
@@ -164,6 +220,19 @@ python verify_deploy.py
 
 覆盖 7 组检查：文件系统命名、Python 编码、GitHub 规范文件、密钥扫描、
 HTML 资源引用有效性、代码路径引用、服务路由可用性。
+
+刻板相关另有三套自检：
+
+```bash
+# 后端几何与导出（闭合流形 / 法线朝向 / GLB / STL）
+python verify_board_backend.py
+
+# 前端几何算法等价性
+node frontend/public/pages/js/verify_board_geometry.mjs
+
+# HTML 链接与资源可达性
+python verify_html_links.py
+```
 
 ---
 

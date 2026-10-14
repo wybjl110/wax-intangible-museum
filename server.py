@@ -528,6 +528,16 @@ for _prefix, _root in _ASSET_MOUNTS:
     )
 
 
+# ========== 3D 刻板建模接口 ==========
+# 纹样图→ 高度场 → 一体式闭合刻板几何 → glTF / STL
+# 渲染与交互在前端（Three.js），重计算在本侧完成，避免主线程卡顿。
+try:
+    import carve_api
+    carve_api.register(app)
+except Exception as _carve_err:  # 缺依赖时不阻塞主服务
+    print(f"[warn] 刻板接口未启用: {_carve_err}")
+
+
 # 本地启动：python server.py（Vercel 部署时不执行此块）
 if __name__ == '__main__':
     # debug=False 避免 reloader 双进程导致端口占用/启动慢的困惑；需要热重载时手动改为 True

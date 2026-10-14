@@ -1,5 +1,18 @@
+# Web 服务
 Flask==2.3.3
-requests==2.31.0
 flask-cors==4.0.0
+
+# AI 能力（方舟豆包生图 / 文本、DeepSeek 文本）
 openai>=1.30.0
+requests==2.31.0
+
+# 配置
 python-dotenv==1.0.1
+
+# ---- 3D 刻板建模（board_carver.py / board_export.py）----
+# numpy：高度场向量重采样、网格生成、法线计算
+numpy>=1.24
+# Pillow：纹样图解码与灰度化
+Pillow>=10.0
+# trimesh：刻板几何校验（闭合性 / 体积 / 可打印性），仅自检脚本使用
+trimesh>=4.0

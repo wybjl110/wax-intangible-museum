@@ -51,6 +51,28 @@ import { OrbitControls } from './OrbitControls.module.js';
     return cv;
   }
 
+  /** Image → PNG Blob（供上传后端） */
+  function imageToBlob(img) {
+    return new Promise((res, rej) => {
+      const cv = imageToCanvas(img);
+      if (!cv) return rej(new Error('图片尺寸为 0'));
+      cv.toBlob(b => (b ? res(b) : rej(new Error('图片编码失败'))), 'image/png');
+    });
+  }
+
+  /** 触发浏览器下载 */
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    // 延迟释放，避免下载被中断
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
   /**
    * 纹样图转高度场。
    * 豆染纹样多为「深底浅花」，浅色区域=图案线。这里用灰度 + 自适应对比，
@@ -938,15 +960,80 @@ import { OrbitControls } from './OrbitControls.module.js';
       };
       if (!labels[key]) return;
       labels[key](value);
-      // 木材/尺寸即时生效；深度/层次/简化度需要重算网格
-      if (this._heightData) this.rebuild();
+
+      // 木材只换材质，无需重算几何
+      if (key === 'wood') {
+        if (this._mesh) this._applyMaterial();
+        this.updateSpec();
+        return;
+      }
+      // 尺寸影响整块几何，需重算
+      if (key === 'size') {
+        this._rebuildRemote();
+        return;
+      }
+      // 深度/层次/简化度：几何参数 → 走后端重算（防抖，避免拖动时狂发请求）
+      if (key === 'depth' || key === 'layers' || key === 'tolerance') {
+        this._scheduleRemote();
+        this.updateSpec();
+        return;
+      }
       this.updateSpec();
     },
+
+    /** 防抖触发后端重建 */
+    _scheduleRemote() {
+      if (this._remoteTimer) clearTimeout(this._remoteTimer);
+      this._remoteTimer = setTimeout(() => this._rebuildRemote(), 180);
+    },
+
+    /**
+     * 用当前纹样图 + 参数请求后端重建刻板
+     * 无纹样图（演示态）或无后端时回退本地建模。
+     */
+    async _rebuildRemote() {
+      if (!this._group) return;
+      // 演示态没有用户纹样图，调后端无意义
+      if (!this._sourceURL || (this._isDemo && !this._pattern)) return;
+
+      this._setLoading(true, '正在生成刻板模型…');
+      try {
+        const img = this._sourceImg || await this._loadImageEl(this._sourceURL);
+        this._sourceImg = img;
+        const r = await this.requestCarveBoard(img);
+        const geo = this.parseGLB(r.buffer);
+        this._applyCarveGeometry(geo, r.meta);
+      } catch (err) {
+        console.warn('[刻板] 后端重建失败，回退本地:', err);
+        if (this._heightData && this._heightData.w) this.rebuild();
+        else this.toast('模型重建失败，已保留原模型');
+      } finally {
+        this._setLoading(false);
+      }
+    },
+
+    _loadImageEl(url) {
+      return new Promise((res, rej) => {
+        const im = new Image();
+        im.crossOrigin = 'anonymous';
+        im.onload = () => res(im);
+        im.onerror = () => rej(new Error('纹样图加载失败'));
+        im.src = url;
+      });
+    },
+
+    /** 上传图片 → Blob（导出与重建共用） */
+    _imgToBlob(img) { return imageToBlob(img); },
+
+    /** 触发下载（导出 STL 用） */
+    _downloadBlob(blob, name) { downloadBlob(blob, name); },
 
     /** 更新右侧工艺参数表 */
     updateSpec() {
       const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-      const faces = this._mesh && this._mesh.geometry ? this._mesh.geometry.index.count / 3 : 0;
+      const g = this._mesh && this._mesh.geometry;
+      const faces = (g && g.index ? g.index.count / 3
+        : g && g.attributes.position ? g.attributes.position.count / 3 : 0);
       set('print3dSpecSize', this._size + ' × ' + this._size + ' cm');
       set('print3dSpecThick', BOARD_THICKNESS.toFixed(1) + ' cm');
       set('print3dSpecDepth', this._depth.toFixed(1) + ' mm');
@@ -959,6 +1046,147 @@ import { OrbitControls } from './OrbitControls.module.js';
 
     // ---------- 纹样加载 ----------
 
+    /**
+     * 调用后端刻板接口：上传纹样图+ 参数 → 返回 glTF 二进制
+     * 后端完成重采样/建网格/导出，主线程只负责解析与渲染。
+     * 后端不可用时（如纯静态部署）自动回退到前端本地建模。
+     */
+    async requestCarveBoard(imageEl, opts) {
+      const blob = await new Promise((res, rej) => {
+        if (imageEl instanceof Blob) return res(imageEl);
+        const cv = document.createElement('canvas');
+        cv.width = imageEl.naturalWidth || imageEl.width;
+        cv.height = imageEl.naturalHeight || imageEl.height;
+        if (!cv.width || !cv.height) return rej(new Error('图片尺寸为 0'));
+        cv.getContext('2d').drawImage(imageEl, 0, 0);
+        cv.toBlob(b => (b ? res(b) : rej(new Error('图片编码失败'))), 'image/png');
+      });
+
+      const fd = new FormData();
+      fd.append('image', blob, 'pattern.png');
+      fd.append('tolerance', String(this._tolerance));
+      fd.append('depth', String(this._depth));
+      fd.append('layers', String(this._layers));
+      fd.append('boardW', String(this._size));
+      fd.append('boardD', String(this._size));
+
+      const r = await fetch('/api/carve/board', { method: 'POST', body: fd });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const buf = await r.arrayBuffer();
+      const meta = {
+        buildMs: Number(r.headers.get('X-Build-Ms')) || 0,
+        faceCount: Number(r.headers.get('X-Face-Count')) || 0,
+        vertCount: Number(r.headers.get('X-Vert-Count')) || 0,
+        closed: r.headers.get('X-Closed') === '1',
+        cached: r.headers.get('X-Cache') === 'hit'
+      };
+      return { buffer: buf, meta: meta };
+    },
+
+    /**
+     * 解析 GLB → BufferGeometry
+     * 只支持本项目导出的最小结构（POSITION/NORMAL/TEXCOORD_0 + uint32 索引），
+     * 无需引入完整 glTF Loader（省一个网络请求与解析开销）。
+     */
+    parseGLB(buffer) {
+      const dv = new DataView(buffer);
+      if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('非法 GLB 魔数');
+      const total = dv.getUint32(8, true);
+      if (total > buffer.byteLength) throw new Error('GLB 长度异常');
+
+      const td = new TextDecoder();
+      let off = 12, json = null, bin = null;
+      while (off < total) {
+        const clen = dv.getUint32(off, true);
+        const ctype = dv.getUint32(off + 4, true);
+        const body = new Uint8Array(buffer, off + 8, clen);
+        if (ctype === 0x4E4F534A) json = JSON.parse(td.decode(body));   // 'JSON'
+        else if (ctype === 0x004E4942) bin = body;                      // 'BIN\0'
+        off += 8 + clen + ((4 - (clen % 4)) % 4);                       // 4 字节对齐
+      }
+      if (!json || !bin) throw new Error('GLB 缺少 JSON 或 BIN 块');
+
+      const prim = json.meshes[0].primitives[0];
+      const read = (accIdx) => {
+        const acc = json.accessors[accIdx];
+        const bv = json.bufferViews[acc.bufferView];
+        const comps = { 5126: 4, 5125: 4, 5123: 2 }[acc.componentType];
+        const nComp = { VEC3: 3, VEC2: 2, SCALAR: 1 }[acc.type];
+        const stride = nComp * comps;
+        const base = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+        const Ctor = acc.componentType === 5125 ? Uint32Array
+          : acc.componentType === 5123 ? Uint16Array : Float32Array;
+        const out = new Ctor(acc.count * nComp);
+        for (let i = 0; i < acc.count; i++) {
+          const src = base + i * stride;
+          for (let k = 0; k < nComp; k++) {
+            const p = src + k * comps;
+            out[i * nComp + k] = acc.componentType === 5126 ? dv.getFloat32(p, true)
+              : acc.componentType === 5125 ? dv.getUint32(p, true)
+                : dv.getUint16(p, true);
+          }
+        }
+        return out;
+      };
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(read(prim.attributes.POSITION), 3));
+      if (prim.attributes.NORMAL != null) {
+        geo.setAttribute('normal', new THREE.BufferAttribute(read(prim.attributes.NORMAL), 3));
+      }
+      if (prim.attributes.TEXCOORD_0 != null) {
+        geo.setAttribute('uv', new THREE.BufferAttribute(read(prim.attributes.TEXCOORD_0), 2));
+      }
+      if (prim.indices != null) geo.setIndex(new THREE.BufferAttribute(read(prim.indices), 1));
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+      return geo;
+    },
+
+    /** 用后端返回的 glTF 替换场景中的刻板模型 */
+    _applyCarveGeometry(geo, meta) {
+      if (!this._group) return;
+      // 释放旧模型
+      if (this._mesh) {
+        this._group.remove(this._mesh);
+        this._mesh.geometry.dispose();
+        if (this._mesh.material.map) this._mesh.material.map.dispose();
+        this._mesh.material.dispose();
+      }
+      if (this._base && this._base !== this._mesh) {
+        this._group.remove(this._base);
+        this._base.geometry.dispose();
+        this._base.material.dispose();
+      }
+
+      const wood = WOODS[this._wood] || WOODS.pear;
+      const baseTex = makeWoodTexture(wood);
+      this._baseTex = baseTex;
+
+      this._mesh = new THREE.Mesh(geo, null);
+      this._mesh.castShadow = true;
+      this._mesh.receiveShadow = true;
+      this._applyMaterial();
+      this._group.add(this._mesh);
+      this._base = this._mesh;
+
+      this._isDemo = false;
+      this._spinManual = false;
+      if (this._controls) {
+        this._controls.minDistance = this._size * 0.5;
+        this._controls.maxDistance = this._size * 6;
+      }
+      this.setView(this._view || '3d');
+      this.updateSpec();
+      // 标题栏展示面数与构建耗时，便于判断后端建模是否生效
+      const stat = document.getElementById('print3dMeshStat');
+      if (stat && meta) {
+        const ms = meta.buildMs ? (meta.cached ? '缓存命中' : meta.buildMs + 'ms') : '';
+        stat.textContent = (meta.faceCount || 0).toLocaleString() + ' 三角面'
+          + (ms ? ' · ' + ms : '');
+      }
+    },
+
     loadPatternById(id) {
       const p = (typeof patternData !== 'undefined' ? patternData : []).find(x => x.id === id);
       if (!p) return;
@@ -970,24 +1198,31 @@ import { OrbitControls } from './OrbitControls.module.js';
         `./pattern-img/${p.id}.jpg`
       ];
       let idx = 0;
-      img.onload = () => {
+      img.onload = async () => {
         this._setLoading(true, '正在解析纹样轮廓…');
-        setTimeout(() => {
+        try {
+          const r = await this.requestCarveBoard(img);
+          const geo = this.parseGLB(r.buffer);
+          this._sourceURL = img.src;
+          this._heightData = {};   // 标记"已有模型"，避免 clearMesh 重建演示态
+          this._applyCarveGeometry(geo, r.meta);
+        } catch (err) {
+          console.warn('[刻板] 后端不可用，回退前端建模:', err);
+          // 回退：前端本地建模，保证离线/静态部署仍可用
           try {
             const cv = imageToCanvas(img);
             const hf = buildHeightField(cv);
-            // 平滑两轮，去除压缩噪点
             hf.data = blur(hf.data, hf.w, hf.h, 2);
             this._heightData = hf;
             this._sourceURL = img.src;
             this.rebuild();
-          } catch (err) {
-            console.error(err);
+          } catch (err2) {
+            console.error(err2);
             this.toast('纹样解析失败，请更换纹样或上传自定义图片');
-          } finally {
-            this._setLoading(false);
           }
-        }, 30);
+        } finally {
+          this._setLoading(false);
+        }
       };
       img.onerror = () => {
         if (idx < candidates.length - 1) { img.src = candidates[++idx]; return; }
@@ -1005,28 +1240,37 @@ import { OrbitControls } from './OrbitControls.module.js';
         this.toast('请选择图片文件（PNG / JPG）');
         return;
       }
-      this._setLoading(true, '正在解析纹样轮廓…');
+      this._setLoading(true, '正在生成刻板模型…');
       const reader = new FileReader();
-      reader.onload = e => {
+      reader.onload = async e => {
         const img = new Image();
-        img.onload = () => {
-          setTimeout(() => {
+        img.onload = async () => {
+          this._sourceImg = img;
+          this._sourceURL = e.target.result;
+          this._pattern = { name: file.name, ethnicity: '自定义' };
+          try {
+            // 优先走后端刻板建模
+            const r = await this.requestCarveBoard(img);
+            const geo = this.parseGLB(r.buffer);
+            this._heightData = {};
+            this._applyCarveGeometry(geo, r.meta);
+            this.toast('自定义纹样模型已生成');
+          } catch (err) {
+            console.warn('[刻板] 后端不可用，回退前端建模:', err);
             try {
               const cv = imageToCanvas(img);
               const hf = buildHeightField(cv);
               hf.data = blur(hf.data, hf.w, hf.h, 2);
               this._heightData = hf;
-              this._pattern = { name: file.name, ethnicity: '自定义' };
-              this._sourceURL = e.target.result;
               this.rebuild();
               this.toast('自定义纹样模型已生成');
-            } catch (err) {
-              console.error(err);
+            } catch (err2) {
+              console.error(err2);
               this.toast('图片解析失败，请换一张试试');
-            } finally {
-              this._setLoading(false);
             }
-          }, 30);
+          } finally {
+            this._setLoading(false);
+          }
         };
         img.onerror = () => { this._setLoading(false); this.toast('图片无法读取'); };
         img.src = e.target.result;
@@ -1418,8 +1662,40 @@ import { OrbitControls } from './OrbitControls.module.js';
     // ---------- 导出 ----------
 
     /** 导出 STL（毫米单位，可直接切片） */
-    exportSTL() {
+    /**
+     * 导出 STL（3D 打印用）
+     * 优先走后端：保证导出的是服务端那份已校验闭合的模型（cm→mm 单位转换
+     * 也由后端统一处理）。后端不可用时回退到前端本地拼装。
+     */
+    async exportSTL() {
       if (!this._mesh) { this.toast('请先选择纹样生成模型'); return; }
+
+      if (this._sourceURL && !this._isDemo) {
+        try {
+          const img = this._sourceImg || await this._loadImageEl(this._sourceURL);
+          this._sourceImg = img;
+          const blob = await this._imgToBlob(img);
+          const fd = new FormData();
+          fd.append('image', blob, 'pattern.png');
+          fd.append('tolerance', String(this._tolerance));
+          fd.append('depth', String(this._depth));
+          fd.append('layers', String(this._layers));
+          fd.append('boardW', String(this._size));
+          fd.append('boardD', String(this._size));
+
+          const r = await fetch('/api/carve/stl', { method: 'POST', body: fd });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const buf = await r.arrayBuffer();
+          this._downloadBlob(new Blob([buf], { type: 'model/stl' }), 'carved_board.stl');
+          const closed = r.headers.get('X-Closed') === '1';
+          this.toast(closed ? 'STL 已导出（闭合流形，可直接打印）' : 'STL 已导出');
+          return;
+        } catch (err) {
+          console.warn('[刻板] 后端导出失败，回退前端:', err);
+        }
+      }
+
+      // ---- 回退：前端本地导出 ----
       try {
         const g = this._mesh.geometry;
         const pos = g.attributes.position;
