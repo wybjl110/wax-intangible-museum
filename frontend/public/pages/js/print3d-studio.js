@@ -344,84 +344,150 @@ import { OrbitControls } from './OrbitControls.module.js';
   }
 
   /**
-   * 纹样图 → 浮雕网格（THREE.BufferGeometry）
+   * 纹样图 → 一体式阴刻刻板（THREE.BufferGeometry）
    *
-   * 关键做法：不用 marching squares 生成 Shape 挤出（复杂且易破面），
-   * 而是把高度场灌进细分平面做位移 + 由高度差生成侧壁，
-   * 这样任意纹样都能得到连续、光滑、可打印的实体。
+   * 工艺原理（对齐真实蜡染刻板）：纹样向下凹陷 = 阴刻。
+   * 凹槽处不上蜡 → 布料染成靛蓝；凸起的未刻部分蘸蜡 → 保持白花。
+   *
+   * 几何构成（合并为单一闭合实体，导出即一个完整 STL）：
+   *   1. 顶面  boardW×boardD，纹样处向下凹陷 -depth×h
+   *   2. 侧壁  顶面四周 → 底面（四周留margin，边缘必然回落到 y=0）
+   *   3. 底面  完整平板 y = -thickness
+   *
+   * 关键设计：凹陷量在四周 margin 内用 smoothstep 衰减到 0，
+   * 保证边界处顶面与侧壁无缝衔接，不会出现破面或台阶。
    */
   function buildReliefGeometry(heightData, w, h, opts) {
-    const seg = opts.segments || 200;       // 网格分段
-    const reliefDepth = opts.depth || 2.5;   // 刻纹深度 cm
+    const seg = opts.segments || 200;        // 顶面网格分段
+    const reliefDepth = opts.depth || 0.25;  // 刻纹深度 cm（阴刻为向下）
     const baseThick = opts.thick || BOARD_THICKNESS;
     const layerMix = opts.layerMix !== undefined ? opts.layerMix : 0.5;
+    const boardW = opts.boardW, boardD = opts.boardD;
+    const margin = opts.margin !== undefined ? opts.margin : 0.075; // 四周未刻留边比例
 
-    // 把高度场重采样到 seg × seg
-    const hs = new Float32Array((seg + 1) * (seg + 1));
-    for (let y = 0; y <= seg; y++) {
+    // ---- 1. 高度场重采样到 seg×seg ----
+    const n = seg + 1;
+    const hs = new Float32Array(n * n);
+    for (let y = 0; y < n; y++) {
       const sy = Math.min(h - 1, Math.floor(y * h / seg));
-      for (let x = 0; x <= seg; x++) {
+      for (let x = 0; x < n; x++) {
         const sx = Math.min(w - 1, Math.floor(x * w / seg));
-        hs[y * (seg + 1) + x] = heightData[sy * w + sx];
+        hs[y * n + x] = heightData[sy * w + sx];
       }
     }
 
-    const planeW = opts.planeW, planeD = opts.planeD;
-    const boardW = opts.boardW, boardD = opts.boardD;
-
-    // 顶层：纹样面（位移）
-    // 注意：PlaneGeometry 绕 X 轴 -90° 后，法线朝 +Y，抬升必须写 Y 分量。
-    // （历史缺陷：曾误写 setZ，导致纹样沿 Z 轴拉伸成 12.9cm 的"薄片"，浮雕完全失效）
-    const topGeo = new THREE.PlaneGeometry(planeW, planeD, seg, seg);
-    topGeo.rotateX(-Math.PI / 2);
+    // ---- 2. 顶面：阴刻凹陷 ----
+    const topGeo = new THREE.PlaneGeometry(boardW, boardD, seg, seg);
+    topGeo.rotateX(-Math.PI / 2);   // 法线朝 +Y
     const pos = topGeo.attributes.position;
     const uv = topGeo.attributes.uv;
     const heights = new Float32Array(pos.count);
+
     for (let i = 0; i < pos.count; i++) {
       const u = uv.getX(i), v = uv.getY(i);
       const gx = Math.min(seg, Math.round(u * seg));
       const gy = Math.min(seg, Math.round(v * seg));
-      const hv = hs[gy * (seg + 1) + gx];
-      heights[i] = hv;
-      // 浮雕：表面向上凸起；层次混合让高低错落更自然
-      pos.setY(i, hv * reliefDepth * (1 - layerMix + hv * layerMix));
+      const hv = hs[gy * n + gx];
+
+      // 边缘衰减：距板边越近 → 凹陷越浅，保证边界回到 y=0 与侧壁衔接
+      const ex = Math.min(u, 1 - u) / margin;      // 0(板边) ~ 1(安全区)
+      const ez = Math.min(v, 1 - v) / margin;
+      const edge = Math.min(1, Math.min(ex, ez));
+      const falloff = edge * edge * (3 - 2 * edge); // smoothstep，边缘一阶导为 0 → 无折角
+
+      // 阴刻：向下凹陷。层次混合让深浅错落更自然
+      const depth = hv * reliefDepth * (1 - layerMix + hv * layerMix);
+      heights[i] = -depth * falloff;
+      pos.setY(i, -depth * falloff);
     }
     topGeo.computeVertexNormals();
 
-    // 底面：平板
-    const botGeo = new THREE.PlaneGeometry(planeW, planeD, 1, 1);
-    botGeo.rotateX(Math.PI / 2);
-    botGeo.translate(0, -baseThick, 0);
-
-    // 侧壁：把顶层边界顶点连到底面（形成封闭实体）
+    // ---- 3. 侧壁：直接复用顶面边界顶点（保证模型严格闭合，无破面）----
+    // 关键：上缘不新建顶点，而是直接引用顶面的边界索引。
+    // 若新建同位置顶点，两组顶点索引不同 → 边界边只被用 1 次 → 模型不封闭、STL 不可打印。
     const ring = [];
-    const n = seg + 1;
-    for (let x = 0; x < n; x++) ring.push(x);                      // 前边
-    for (let y = 1; y < n; y++) ring.push(y * n + (n - 1));        // 右边
-    for (let x = n - 2; x >= 0; x--) ring.push((n - 1) * n + x);  // 后边
-    for (let y = n - 2; y >= 1; y--) ring.push(y * n);            // 左边
+    for (let x = 0; x < n; x++) ring.push(x);                       // 前边 v=0
+    for (let y = 1; y < n; y++) ring.push(y * n + (n - 1));         // 右边 u=1
+    for (let x = n - 2; x >= 0; x--) ring.push((n - 1) * n + x);   // 后边 v=1
+    for (let y = n - 2; y >= 1; y--) ring.push(y * n);             // 左边 u=0
 
-    const wallVerts = [], wallIdx = [];
-    ring.forEach(vi => {
-      const x = pos.getX(vi);   // 水平 X
-      const z = pos.getZ(vi);   // 水平 Z（rotateX 后原 Y 变为 -Z，此处取顶面实际位置）
-      const y = pos.getY(vi);   // 浮雕抬升高度
-      wallVerts.push(x, y, z);             // 上缘：跟随纹样起伏
-      wallVerts.push(x, -baseThick, z);   // 下缘：底面
-    });
-    for (let i = 0; i < ring.length; i++) {
-      const a = i * 2, b = i * 2 + 1;
-      const c = ((i + 1) % ring.length) * 2, d = ((i + 1) % ring.length) * 2 + 1;
-      wallIdx.push(a, b, c, c, b, d);
+    // =====================================================================
+    // 直接自建完整几何（顶面 + 侧壁 + 底面），共享边界顶点
+    // 不复用 PlaneGeometry/mergeGeometries —— 因为侧壁必须与顶面共用
+    // 边界顶点才能构成严格闭合流形（否则 STL 切片时会出现开放边）。
+    // =====================================================================
+    const R = ring.length;
+    const TOP = 0;                       // 顶面顶点区间 [0, n*n)
+    const BOTRING = n * n;                // 侧壁下缘顶点区间 [BOTRING, BOTRING+R)
+    const CENTER = BOTRING + R;           // 底面中心点（扇形三角化用）
+
+    const vCount = CENTER + 1;
+    const position = new Float32Array(vCount * 3);
+    const uvArr = new Float32Array(vCount * 2);
+    const idxArr = [];
+
+    // ---- 写入顶面顶点（已由PlaneGeometry 生成，直接拷贝）----
+    for (let i = 0; i < n * n; i++) {
+      position[i * 3] = pos.getX(i);
+      position[i * 3 + 1] = pos.getY(i);   // 已写入阴刻高度
+      position[i * 3 + 2] = pos.getZ(i);
+      uvArr[i * 2] = uv.getX(i);
+      uvArr[i * 2 + 1] = uv.getY(i);
+    }
+    // 顶面三角形索引（原样搬移）
+    for (let i = 0; i < topGeo.index.count; i++) idxArr.push(topGeo.index.array[i]);
+
+    // ---- 侧壁下缘顶点 ----
+    for (let k = 0; k < R; k++) {
+      const vi = ring[k];
+      const x = pos.getX(vi), z = pos.getZ(vi);
+      const b = (BOTRING + k) * 3;
+      position[b] = x;
+      position[b + 1] = -baseThick;
+      position[b + 2] = z;
+      const t = k / R;
+      uvArr[(BOTRING + k) * 2] = t;
+      uvArr[(BOTRING + k) * 2 + 1] = 0;
+    }
+    // ---- 侧壁三角形：上缘直接引用顶面边界顶点，实现共享 ----
+    for (let i = 0; i < R; i++) {
+      const j = (i + 1) % R;
+      const topA = TOP + ring[i], topB = TOP + ring[j];
+      const botA = BOTRING + i, botB = BOTRING + j;
+      // 绕序：使法线朝板外侧
+      idxArr.push(topA, botA, topB);
+      idxArr.push(topB, botA, botB);
     }
 
-    const wallGeo = new THREE.BufferGeometry();
-    wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallVerts, 3));
-    wallGeo.setIndex(wallIdx);
-    wallGeo.computeVertexNormals();
+    // ---- 底面：直接复用侧壁下缘顶点（不再新建，保证底面与侧壁无缝闭合）----
+    // 侧壁下缘环有 4*seg 个点，而底面只需覆盖整块面积。
+    // 解法：扇形三角化 —— 每个下缘区间与板心点组成一个三角形，
+    // 这样底面与侧壁共用整圈下缘顶点，模型严格闭合。
+    const cv = CENTER * 3;
+    position[cv] = 0;
+    position[cv + 1] = -baseThick;
+    position[cv + 2] = 0;
+    uvArr[CENTER * 2] = 0.5;
+    uvArr[CENTER * 2 + 1] = 0.5;
 
-    const merged = mergeGeometries([topGeo, botGeo, wallGeo]);
-    merged.userData = { heights, seg, planeW, planeD, boardW, boardD, reliefDepth, baseThick };
+    // 底面扇形：每个下缘区间→ 一个三角形
+    // 绕序：ring 是俯视逆时针方向，故用 (CENTER, i, j) 使法线朝 -Y（朝下）
+    for (let i = 0; i < R; i++) {
+      const j = (i + 1) % R;
+      idxArr.push(CENTER, BOTRING + i, BOTRING + j);
+    }
+
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+    merged.setIndex(idxArr);
+    merged.computeVertexNormals();
+
+    topGeo.dispose();
+
+    merged.userData = {
+      heights, seg, boardW, boardD, reliefDepth, baseThick, margin
+    };
     return merged;
   }
 
@@ -687,22 +753,67 @@ import { OrbitControls } from './OrbitControls.module.js';
 
     // ---------- 视图切换 ----------
 
+    /**
+     * 3D 实体：展示成品（透视相机，斜俯视看整体）
+     * 俯视刻纹：用户主刀视角（近垂直俯视 + 掠射光，凸显阴刻凹槽深度）
+     *
+     * 说明：不切换相机实例，只移动透视相机到正上方并锁定轨道，
+     * 这样 OrbitControls 的绑定关系始终有效，无需重建。
+     */
     setView(v) {
       this._view = v;
       this._showStage(v);
       if (!this._camera) return;
 
+      const S = this._size;
       if (v === 'top') {
-        this._camera.position.set(0, 42, 0.01);
-        if (this._controls) { this._controls.enableRotate = false; this._controls.target.set(0, 0, 0); }
+        // 近乎垂直俯视（留极小偏移避免 up 向量退化）
+        this._camera.position.set(0, S * 2.6, 0.001);
+        if (this._controls) {
+          this._controls.enableRotate = false;   // 锁定为俯视，避免误拖
+          this._controls.target.set(0, 0, 0);
+          this._controls.autoRotate = false;
+          this._controls.update();
+        }
+        // 掠射光：让凹槽侧壁产生明暗对比，雕刻深度立刻可读
+        this._applyRakingLight(true);
       } else if (v === '3d') {
-        this.resetCamera();
+        this._applyRakingLight(false);
+        this._camera.position.set(0, S * 1.45, S * 1.6);
+        if (this._controls) {
+          this._controls.enableRotate = true;
+          this._controls.target.set(0, 0, 0);
+          this._controls.update();
+        }
+      }
+    },
+
+    /** 切换雕刻检视用的掠射光（近乎水平照射，凸显凹槽） */
+    _applyRakingLight(on) {
+      if (!this._scene) return;
+      if (on) {
+        if (!this._rakingLight) {
+          this._rakingLight = new THREE.DirectionalLight(0xfff6e8, 2.4);
+          this._rakingLight.castShadow = false;
+        }
+        // 位置近乎水平（y 很小），光线掠过板面，凹槽一侧产生阴影
+        this._rakingLight.position.set(0.15, this._size * 0.35, this._size * 1.1);
+        if (this._scene.children.indexOf(this._rakingLight) === -1) {
+          this._scene.add(this._rakingLight);
+        }
+        this._raking = true;
+      } else {
+        if (this._rakingLight && this._scene.children.indexOf(this._rakingLight) !== -1) {
+          this._scene.remove(this._rakingLight);
+        }
+        this._raking = false;
       }
     },
 
     resetCamera() {
       if (!this._camera) return;
-      this._camera.position.set(0, 26, 26);
+      this._applyRakingLight(false);
+      this._camera.position.set(0, this._size * 1.45, this._size * 1.6);
       if (this._controls) {
         this._controls.enableRotate = true;
         this._controls.target.set(0, 0, 0);
@@ -881,14 +992,15 @@ import { OrbitControls } from './OrbitControls.module.js';
         this._mesh.material.dispose();
         this._mesh = null;
       }
-      if (this._base) {
+      // 一体模型下 _base 与 _mesh 是同一对象，仅在指向不同 Mesh 时才需单独清理
+      if (this._base && this._base !== this._mesh) {
         this._group.remove(this._base);
         this._base.geometry.dispose();
         if (this._base.material.map) this._base.material.map.dispose();
         this._base.material.dispose();
-        this._base = null;
-        this._baseTex = null;
       }
+      this._base = null;
+      this._baseTex = null;
       // 未选纹样时展示演示刻板，保持 3D 建模的真实质感
       if (!this._heightData) this._buildDemo();
       else this._showStage(this._view);
@@ -906,39 +1018,27 @@ import { OrbitControls } from './OrbitControls.module.js';
 
       const geo = buildReliefGeometry(hf.data, hf.w, hf.h, {
         segments: 190,
-        depth: 0.3,
+        depth: 0.32,
         thick: BOARD_THICKNESS,
         layerMix: 0.55,
-        planeW: this._size * 0.86,
-        planeD: this._size * 0.86,
         boardW: this._size,
-        boardD: this._size
+        boardD: this._size,
+        margin: 0.075
       });
 
-      // 木板底座
+      // 一体模型：底板与阴刻纹样已在几何层面合并
       const wood = WOODS.pear;
       const baseTex = makeWoodTexture(wood);
-      const baseGeo = new THREE.BoxGeometry(this._size, BOARD_THICKNESS * 0.55, this._size);
-      baseGeo.translate(0, -BOARD_THICKNESS * 0.725, 0);
-      const base = new THREE.Mesh(baseGeo, new THREE.MeshStandardMaterial({
-        map: baseTex, bumpMap: baseTex, bumpScale: wood.bump,
-        roughness: wood.rough, metalness: 0.02
-      }));
-      base.castShadow = true;
-      base.receiveShadow = true;
-      this._group.add(base);
-      this._base = base;
       this._baseTex = baseTex;
-
-      // 浮雕体
       this._mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-        map: baseTex, bumpMap: baseTex, bumpScale: wood.bump * 1.6,
+        map: baseTex, bumpMap: baseTex, bumpScale: wood.bump * 1.5,
         roughness: wood.rough * 0.88, metalness: 0.03,
         side: THREE.DoubleSide
       }));
       this._mesh.castShadow = true;
       this._mesh.receiveShadow = true;
       this._group.add(this._mesh);
+      this._base = this._mesh;
 
       // 演示态：自动旋转 + 略微俯视的取景，突出立体感
       if (this._controls) {
@@ -1211,41 +1311,29 @@ import { OrbitControls } from './OrbitControls.module.js';
       // 简化度越高，分段数越低
       const segments = [220, 190, 165, 135, 105][this._tolerance] || 165;
 
-      // 平面尺寸略小于木板，形成边框
       const boardW = this._size, boardD = this._size;
-      const planeW = this._size * 0.86, planeD = this._size * 0.86;
 
+      // 底板 + 纹样阴刻，合并为单一闭合实体（导出的 STL 即此完整模型）
       const geo = buildReliefGeometry(hf.data, hf.w, hf.h, {
         segments,
         depth: this._depth / 10,       // mm → cm
         thick: BOARD_THICKNESS,
         layerMix: (this._layers - 1) / 4,
-        planeW, planeD, boardW, boardD
+        boardW, boardD,
+        margin: 0.075                  // 四周留7.5% 未刻边框
       });
 
-      // 木板底座（比纹样面略大，形成台阶边框）
       const wood = WOODS[this._wood] || WOODS.pear;
-      const baseGeo = new THREE.BoxGeometry(boardW, BOARD_THICKNESS * 0.55, boardD);
-      baseGeo.translate(0, -BOARD_THICKNESS * 0.725, 0);
       const baseTex = makeWoodTexture(wood);
-      const baseMat = new THREE.MeshStandardMaterial({
-        map: baseTex, bumpMap: baseTex, bumpScale: wood.bump,
-        roughness: wood.rough, metalness: 0.02, color: 0xffffff
-      });
-      const base = new THREE.Mesh(baseGeo, baseMat);
-      base.castShadow = true;
-      base.receiveShadow = true;
-      this._group.add(base);
-      this._base = base;
       this._baseTex = baseTex;
 
-      // 纹样浮雕体
+      // 单一 Mesh：底板与阴刻纹样已在几何层面合并
       this._mesh = new THREE.Mesh(geo, null);
       this._mesh.castShadow = true;
       this._mesh.receiveShadow = true;
       this._applyMaterial();
       this._group.add(this._mesh);
-      if (this._explode) this._applyExplode();
+      this._base = this._mesh;   // 一体模型，_base 指向同一对象（兼容分解视图等逻辑）
 
       // 真实模型建成后：退出演示态，停止自动旋转
       this._isDemo = false;

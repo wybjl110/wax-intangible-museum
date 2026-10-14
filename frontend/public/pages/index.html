@@ -2308,7 +2308,7 @@
                             </div>
                             <div>
                                 <div class="flex justify-between text-xs text-ink-light mb-1">
-                                    <span>浮雕层次</span><span id="print3dLayerVal" class="font-mono">3 层</span>
+                                    <span>刻纹层次</span><span id="print3dLayerVal" class="font-mono">3 层</span>
                                 </div>
                                 <input type="range" id="print3dLayer" min="1" max="5" step="1" value="3" oninput="print3d.updateParam('layers',this.value)"
                                     class="w-full accent-dye cursor-pointer">
@@ -2387,7 +2387,7 @@
                                 </div>
                                 <div>
                                     <h4 class="font-medium text-dye mb-1">精准数控</h4>
-                                    <p class="text-sm text-ink-light">图像轮廓矢量化后CNC精雕，最细刀路可达0.1mm，纹样细节完整保留</p>
+                                    <p class="text-sm text-ink-light">纹样图转高度场后CNC阴刻，最细刀路0.1mm；凹槽不上蜡即染靛蓝，凸起留白花</p>
                                 </div>
                             </div>
                             <div class="flex items-start gap-4 p-4 rounded-xl bg-paper">
@@ -2417,7 +2417,7 @@
                                 <div class="flex justify-between"><dt class="text-ink-light">成品尺寸</dt><dd id="print3dSpecSize" class="font-mono text-ink">—</dd></div>
                                 <div class="flex justify-between"><dt class="text-ink-light">木板厚度</dt><dd id="print3dSpecThick" class="font-mono text-ink">—</dd></div>
                                 <div class="flex justify-between"><dt class="text-ink-light">刻纹深度</dt><dd id="print3dSpecDepth" class="font-mono text-ink">—</dd></div>
-                                <div class="flex justify-between"><dt class="text-ink-light">浮雕层次</dt><dd id="print3dSpecLayer" class="font-mono text-ink">—</dd></div>
+                                <div class="flex justify-between"><dt class="text-ink-light">刻纹层次</dt><dd id="print3dSpecLayer" class="font-mono text-ink">—</dd></div>
                                 <div class="flex justify-between"><dt class="text-ink-light">网格面数</dt><dd id="print3dSpecMesh" class="font-mono text-ink">—</dd></div>
                                 <div class="flex justify-between"><dt class="text-ink-light">预计工时</dt><dd id="print3dSpecTime" class="font-mono text-ink">—</dd></div>
                             </dl>
