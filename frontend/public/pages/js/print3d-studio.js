@@ -517,6 +517,9 @@ import { OrbitControls } from './OrbitControls.module.js';
     _mesh: null, _group: null, _raf: null, _ready: false, _visible: false,
     _wood: 'pear', _size: 15, _depth: 2.5, _layers: 3, _tolerance: 2,
     _spin: false, _wire: false, _explode: false, _view: '3d',
+    _demoSeed: undefined,          // 演示纹样随机种子（每次"换一版"重新随机）
+    _isDemo: false,               // 当前是否处于演示模型态（未选真实纹样）
+    _spinManual: false,           // 演示态下用户是否已手动干预旋转
     _heightData: null, _pattern: null, _sourceURL: '',
 
     /** 初始化渲染器（懒加载，只在首次进入刻板页时创建） */
@@ -606,8 +609,10 @@ import { OrbitControls } from './OrbitControls.module.js';
         self._raf = requestAnimationFrame(tick);
         if (!self._visible || !self._renderer) return;
         if (self._controls) {
-          if (self._spin && self._controls.autoRotate !== undefined) self._controls.autoRotate = true;
-          else if (self._controls.autoRotate !== undefined) self._controls.autoRotate = false;
+          // 演示态默认自转营造"模型在转"的建模感，但用户点「旋转」可关闭转为手动观察。
+          // 真实模型态：跟随用户「旋转」开关。
+          const wantSpin = self._isDemo ? !self._spinManual : self._spin;
+          if (self._controls.autoRotate !== undefined) self._controls.autoRotate = wantSpin;
           self._controls.update();
         }
         self._renderer.render(self._scene, self._camera);
@@ -623,8 +628,12 @@ import { OrbitControls } from './OrbitControls.module.js';
         if (!ok) return;
         this.resize();
         if (this._heightData) this.rebuild();
+        // 未选纹样 → 立刻渲染一个AI 演示刻板，页面一进来就有 3D 建模质感
+        else this._buildDemo();
       } else {
         this.resize();
+        // 场景已就绪但还没有真实模型时，补上演示模型
+        if (!this._heightData && !this._isDemo && !this._mesh) this._buildDemo();
       }
     },
 
@@ -654,14 +663,18 @@ import { OrbitControls } from './OrbitControls.module.js';
       const cv = document.getElementById('print3dCanvas');
       const img = document.getElementById('print3dSourceImg');
       const empty = document.getElementById('print3dEmpty');
+      const bar = document.getElementById('print3dDemoBar');
       const has = !!this._mesh;
+      // 演示态：始终展示 3D canvas 与提示条，不受视图切换影响
+      const demo = !!this._isDemo;
 
-      cv.classList.toggle('hidden', !(has && which !== 'src'));
-      img.classList.toggle('hidden', !(has && which === 'src'));
+      cv.classList.toggle('hidden', !(has && (which !== 'src' || demo)));
+      img.classList.toggle('hidden', !(has && which === 'src' && !demo));
       empty.classList.toggle('hidden', has);
+      if (bar) bar.classList.toggle('hidden', !demo);
 
-      if (has && which === 'src' && this._sourceURL) img.src = this._sourceURL;
-      if (has && which !== 'src') this.resize();
+      if (has && which === 'src' && this._sourceURL && !demo) img.src = this._sourceURL;
+      if (has && (which !== 'src' || demo)) this.resize();
 
       ['3d', 'top', 'src'].forEach(v => {
         const b = document.getElementById('print3dTab' + v[0].toUpperCase() + v.slice(1));
@@ -700,6 +713,8 @@ import { OrbitControls } from './OrbitControls.module.js';
 
     toggleSpin() {
       this._spin = !this._spin;
+      // 演示态下，用户一旦点过「旋转」，就转为手动观察模式（尊重用户意图）
+      if (this._isDemo) this._spinManual = true;
       const b = document.getElementById('print3dSpinBtn');
       if (b) b.className = 'py-2 rounded-xl text-sm font-medium transition ' +
         (this._spin ? 'bg-dye text-white' : 'bg-gray-100 text-ink hover:bg-gray-200');
@@ -866,7 +881,321 @@ import { OrbitControls } from './OrbitControls.module.js';
         this._mesh.material.dispose();
         this._mesh = null;
       }
-      this._showStage(this._view);
+      if (this._base) {
+        this._group.remove(this._base);
+        this._base.geometry.dispose();
+        if (this._base.material.map) this._base.material.map.dispose();
+        this._base.material.dispose();
+        this._base = null;
+        this._baseTex = null;
+      }
+      // 未选纹样时展示演示刻板，保持 3D 建模的真实质感
+      if (!this._heightData) this._buildDemo();
+      else this._showStage(this._view);
+    },
+
+    /**
+     * 演示刻板：未选择纹样时展示
+     * 用 Canvas 画一幅程序化豆染团花（靛底白花），喂给同一条位移管线，
+     * 得到与真实模型完全一致的木纹浮雕实体，而非静态占位图。
+     */
+    _buildDemo() {
+      if (!this._group) return;
+      const hf = this._demoHeightField(this._demoSeed);
+      if (!hf) return;
+
+      const geo = buildReliefGeometry(hf.data, hf.w, hf.h, {
+        segments: 190,
+        depth: 0.3,
+        thick: BOARD_THICKNESS,
+        layerMix: 0.55,
+        planeW: this._size * 0.86,
+        planeD: this._size * 0.86,
+        boardW: this._size,
+        boardD: this._size
+      });
+
+      // 木板底座
+      const wood = WOODS.pear;
+      const baseTex = makeWoodTexture(wood);
+      const baseGeo = new THREE.BoxGeometry(this._size, BOARD_THICKNESS * 0.55, this._size);
+      baseGeo.translate(0, -BOARD_THICKNESS * 0.725, 0);
+      const base = new THREE.Mesh(baseGeo, new THREE.MeshStandardMaterial({
+        map: baseTex, bumpMap: baseTex, bumpScale: wood.bump,
+        roughness: wood.rough, metalness: 0.02
+      }));
+      base.castShadow = true;
+      base.receiveShadow = true;
+      this._group.add(base);
+      this._base = base;
+      this._baseTex = baseTex;
+
+      // 浮雕体
+      this._mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+        map: baseTex, bumpMap: baseTex, bumpScale: wood.bump * 1.6,
+        roughness: wood.rough * 0.88, metalness: 0.03,
+        side: THREE.DoubleSide
+      }));
+      this._mesh.castShadow = true;
+      this._mesh.receiveShadow = true;
+      this._group.add(this._mesh);
+
+      // 演示态：自动旋转 + 略微俯视的取景，突出立体感
+      if (this._controls) {
+        this._controls.autoRotate = true;
+        this._controls.autoRotateSpeed = 1.1;
+        this._controls.target.set(0, 0, 0);
+      }
+      this._camera.position.set(this._size * 1.15, this._size * 1.25, this._size * 1.55);
+
+      // 演示标记：展示 canvas 与底部提示条，隐藏空状态占位
+      const cv = document.getElementById('print3dCanvas');
+      const img = document.getElementById('print3dSourceImg');
+      const empty = document.getElementById('print3dEmpty');
+      const bar = document.getElementById('print3dDemoBar');
+      if (cv) cv.classList.remove('hidden');
+      if (img) img.classList.add('hidden');
+      if (empty) empty.classList.add('hidden');
+      if (bar) bar.classList.remove('hidden');
+      this._isDemo = true;
+      this.resize();
+    },
+
+    /** 换一版：重新随机生成演示纹样并重建模型 */
+    rerollDemo() {
+      if (!this._ready) { if (!this.init()) return; }
+      // 重新随机 seed → 生成全新纹样 → 重建
+      this._demoSeed = undefined;
+      this._spinManual = false;   // 换新模型后恢复默认自转
+      // 先移除现有演示模型（注意不要再触发 _buildDemo，这里直接清 _group）
+      if (this._mesh) {
+        this._group.remove(this._mesh);
+        this._mesh.geometry.dispose();
+        if (this._mesh.material.map) this._mesh.material.map.dispose();
+        this._mesh.material.dispose();
+        this._mesh = null;
+      }
+      if (this._base) {
+        this._group.remove(this._base);
+        this._base.geometry.dispose();
+        if (this._base.material.map) this._base.material.map.dispose();
+        this._base.material.dispose();
+        this._base = null;
+        this._baseTex = null;
+      }
+      this._buildDemo();
+    },
+
+    /**
+     * 生成程序化豆染纹样高度场（靛底白花）
+     * 智能要点：
+     *  1) 按「民族纹样语法」生成 —— 团花/菱格/连续带/涡旋 四种范式随机组合，
+     *     每次 seed 不同即得不同纹样，避免每次进入都是同一张图。
+     *  2) 参数化复杂度（花瓣数、环数、涡旋数），可随用户操作实时演化。
+     *  3) 蜡染特征：边缘做不规则抖动 + 冰裂纹，模拟手工蘸蜡的肌理。
+     */
+    _demoHeightField(seed) {
+      const S = 300;
+      if (seed === undefined) seed = Math.floor(Math.random() * 1e9);
+      // 确定性伪随机（同一 seed 结果稳定，便于复现）
+      let _s = seed >>> 0;
+      const rnd = () => {
+        _s = (_s * 1664525 + 1013904223) >>> 0;
+        return _s / 4294967296;
+      };
+      const ri = (a, b) => a + rnd() * (b - a);
+
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = S;
+      const g = cv.getContext('2d');
+
+      // 靛蓝底 + 轻微不匀（手工染布的色差）
+      g.fillStyle = '#1B2A4A';
+      g.fillRect(0, 0, S, S);
+      for (let i = 0; i < 26; i++) {
+        g.fillStyle = 'rgba(255,255,255,' + (0.012 + rnd() * 0.022).toFixed(3) + ')';
+        const rr = ri(24, 90);
+        g.beginPath();
+        g.arc(rnd() * S, rnd() * S, rr, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      const cx = S / 2, cy = S / 2;
+      const style = Math.floor(rnd() * 4);      // 四种范式
+      const petals = [6, 8, 10, 12][Math.floor(rnd() * 4)];
+      const rings = 2 + Math.floor(rnd() * 3);
+
+      g.strokeStyle = '#F2EFE9';
+      g.fillStyle = '#F2EFE9';
+      g.lineCap = 'round';
+
+      // ---------- 范式 0/1：团花（中心对称）----------
+      if (style <= 1) {
+        const rBase = ri(58, 76);
+        g.lineWidth = 5;
+        g.beginPath(); g.arc(cx, cy, rBase, 0, Math.PI * 2); g.stroke();
+        g.lineWidth = 3;
+        g.beginPath(); g.arc(cx, cy, rBase * 0.62, 0, Math.PI * 2); g.stroke();
+
+        // 花瓣（椭圆/水滴交替，增加变化）
+        for (let i = 0; i < petals; i++) {
+          const a = (i / petals) * Math.PI * 2 + ri(0, 0.2);
+          const px = cx + Math.cos(a) * rBase * 0.42;
+          const py = cy + Math.sin(a) * rBase * 0.42;
+          const rx = ri(11, 18), ry = rx * ri(0.42, 0.68);
+          g.beginPath();
+          if (style === 0) {
+            g.ellipse(px, py, rx, ry, a, 0, Math.PI * 2);
+          } else {
+            // 水滴形
+            g.moveTo(px + Math.cos(a) * rx, py + Math.sin(a) * rx);
+            g.quadraticCurveTo(
+              px + Math.cos(a + 1.1) * rx * 1.7, py + Math.sin(a + 1.1) * rx * 1.7,
+              px - Math.cos(a) * rx, py - Math.sin(a) * rx);
+            g.quadraticCurveTo(
+              px + Math.cos(a - 1.1) * rx * 0.5, py + Math.sin(a - 1.1) * rx * 0.5,
+              px + Math.cos(a) * rx, py + Math.sin(a) * rx);
+          }
+          g.fill();
+        }
+        // 花心（多层）
+        g.beginPath(); g.arc(cx, cy, ri(9, 16), 0, Math.PI * 2); g.fill();
+        if (style === 1) {
+          g.fillStyle = '#1B2A4A';
+          g.beginPath(); g.arc(cx, cy, ri(4, 7), 0, Math.PI * 2); g.fill();
+        }
+
+        // 外圈锯齿纹带
+        g.strokeStyle = '#F2EFE9';
+        const teeth = 20 + Math.floor(rnd() * 12);
+        g.lineWidth = 3.4;
+        for (let i = 0; i < teeth; i++) {
+          const a = (i / teeth) * Math.PI * 2;
+          const r1 = rBase + 16, r2 = rBase + 34;
+          g.beginPath();
+          g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+          g.lineTo(cx + Math.cos(a + 0.14) * r2, cy + Math.sin(a + 0.14) * r2);
+          g.lineTo(cx + Math.cos(a + 0.28) * r1, cy + Math.sin(a + 0.28) * r1);
+          g.stroke();
+        }
+        g.lineWidth = 3;
+        g.beginPath(); g.arc(cx, cy, rBase + 48, 0, Math.PI * 2); g.stroke();
+      }
+
+      // ---------- 范式 2：菱格骨架 ----------
+      if (style === 2) {
+        const cell = ri(46, 62);
+        g.lineWidth = 4.5;
+        for (let k = -3; k <= 3; k++) {
+          g.beginPath();
+          g.moveTo(k * cell, 0); g.lineTo(k * cell + S, S);
+          g.stroke();
+          g.beginPath();
+          g.moveTo(k * cell, S); g.lineTo(k * cell + S, 0);
+          g.stroke();
+        }
+        // 交点饰花
+        g.fillStyle = '#F2EFE9';
+        for (let i = 0; i < 7; i++) {
+          for (let j = 0; j < 7; j++) {
+            const px = i * cell + (j % 2 ? cell / 2 : 0);
+            const py = j * cell * 0.86;
+            if (px > S + cell || py > S + cell) continue;
+            if (rnd() < 0.42) {
+              g.beginPath();
+              for (let k = 0; k < 4; k++) {
+                const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+                const r = ri(7, 12);
+                const vx = px + Math.cos(a) * r, vy = py + Math.sin(a) * r;
+                k === 0 ? g.moveTo(vx, vy) : g.lineTo(vx, vy);
+              }
+              g.closePath(); g.fill();
+            }
+          }
+        }
+        // 中央团花压阵
+        g.lineWidth = 4;
+        g.beginPath(); g.arc(cx, cy, 40, 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.arc(cx, cy, 24, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = '#F2EFE9';
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          g.beginPath();
+          g.ellipse(cx + Math.cos(a) * 17, cy + Math.sin(a) * 17, 10, 6, a, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+
+      // ---------- 范式 3：涡旋连续纹 ----------
+      if (style === 3) {
+        const arms = 3 + Math.floor(rnd() * 4);
+        g.lineWidth = 5;
+        for (let i = 0; i < arms; i++) {
+          const a0 = (i / arms) * Math.PI * 2;
+          g.beginPath();
+          for (let t = 0; t <= 120; t++) {
+            const t2 = t / 120;
+            const ang = a0 + t2 * Math.PI * 1.9;
+            const rad = 16 + t2 * 122;
+            const x = cx + Math.cos(ang) * rad;
+            const y = cy + Math.sin(ang) * rad;
+            t === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+          }
+          g.stroke();
+        }
+        // 中心圆 + 外环点饰
+        g.fillStyle = '#F2EFE9';
+        g.beginPath(); g.arc(cx, cy, 12, 0, Math.PI * 2); g.fill();
+        g.lineWidth = 3;
+        for (let i = 0; i < 28; i++) {
+          const a = (i / 28) * Math.PI * 2;
+          const r = 140;
+          g.beginPath();
+          g.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, i % 2 ? 3.4 : 2, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.beginPath(); g.arc(cx, cy, 132, 0, Math.PI * 2); g.stroke();
+      }
+
+      // ---------- 边饰：四角折线（所有范式共用，强化"器物感"）----------
+      g.strokeStyle = '#F2EFE9';
+      g.lineWidth = 4;
+      [[0, 0], [S, 0], [0, S], [S, S]].forEach(([ox, oy]) => {
+        const sx = ox === 0 ? 1 : -1, sy = oy === 0 ? 1 : -1;
+        for (let i = 0; i < 4; i++) {
+          const d = 16 + i * 15;
+          g.beginPath();
+          g.moveTo(ox + sx * d, oy + sy * (d + 20));
+          g.lineTo(ox + sx * (d + 20), oy + sy * d);
+          g.lineTo(ox + sx * (d + 38), oy + sy * (d + 20));
+          g.stroke();
+        }
+      });
+
+      // ---------- 蜡染冰裂纹（手工蘸蜡的肌理特征）----------
+      g.lineWidth = 1.2;
+      g.strokeStyle = 'rgba(242,239,233,.5)';
+      const cracks = 14 + Math.floor(rnd() * 10);
+      for (let i = 0; i < cracks; i++) {
+        let x = rnd() * S, y = rnd() * S;
+        g.beginPath();
+        g.moveTo(x, y);
+        const segs = 3 + Math.floor(rnd() * 4);
+        for (let s = 0; s < segs; s++) {
+          x += ri(-34, 34); y += ri(-34, 34);
+          g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+
+      // ---------- 转高度场：白花=凸 ----------
+      const data = g.getImageData(0, 0, S, S).data;
+      const field = new Float32Array(S * S);
+      for (let p = 0, i = 0; p < field.length; p++, i += 4) {
+        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        field[p] = lum / 255;
+      }
+      return { w: S, h: S, data: blur(field, S, S, 1) };
     },
 
     /** 依据当前参数重建网格 */
@@ -874,6 +1203,7 @@ import { OrbitControls } from './OrbitControls.module.js';
       if (!this._heightData) return;
       if (!this._ready && !this.init()) return;
 
+      this._isDemo = false;   // 立即退出演示态，提示条随 _showStage 一并隐藏
       this.clearMesh();
 
       const hf = this._heightData;
@@ -917,9 +1247,14 @@ import { OrbitControls } from './OrbitControls.module.js';
       this._group.add(this._mesh);
       if (this._explode) this._applyExplode();
 
+      // 真实模型建成后：退出演示态，停止自动旋转
+      this._isDemo = false;
+      this._spinManual = false;
+
       // 相机取景
       this._camera.position.set(0, this._size * 1.7, this._size * 1.75);
       if (this._controls) {
+        this._controls.autoRotate = this._spin;   // 跟随用户「旋转」开关
         this._controls.target.set(0, 0, 0);
         this._controls.minDistance = this._size * 0.5;
         this._controls.maxDistance = this._size * 6;

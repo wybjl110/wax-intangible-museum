@@ -2257,7 +2257,24 @@
                         <div id="print3dPreview" class="relative aspect-square rounded-2xl bg-gradient-to-br from-dye/10 to-dye/20 overflow-hidden mb-4">
                             <canvas id="print3dCanvas" class="w-full h-full block hidden"></canvas>
                             <img id="print3dSourceImg" class="w-full h-full object-contain hidden" alt="纹样原图">
-                            <div id="print3dEmpty" class="absolute inset-0 flex items-center justify-center">
+
+                            <!-- 演示态提示条：仅未选纹样时显示 -->
+                            <div id="print3dDemoBar" class="absolute left-0 right-0 bottom-0 hidden">
+                                <div class="flex items-center justify-between px-4 py-2.5 gap-3"
+                                     style="background:linear-gradient(transparent,rgba(27,42,74,.55) 45%)">
+                                    <div class="flex items-center gap-2 text-white">
+                                        <i class="fas fa-wand-magic-sparkles text-xs opacity-90"></i>
+                                        <span class="text-xs">AI 演示模型 · 拖拽旋转 / 滚轮缩放</span>
+                                    </div>
+                                    <button onclick="print3d.rerollDemo()"
+                                            class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white transition"
+                                            style="background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28)">
+                                        <i class="fas fa-rotate"></i>换一版
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="print3dEmpty" class="absolute inset-0 flex items-center justify-center hidden">
                                 <div class="text-center text-ink-light">
                                     <i class="fas fa-cube text-5xl mb-4 opacity-30"></i>
                                     <p>选择纹样后自动生成专属刻板模型</p>
