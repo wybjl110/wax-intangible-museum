@@ -65,12 +65,30 @@ def clear_cache() -> None:
 
 
 # ---------------------------------------------------------------- 图→高度场
-def image_to_height(image: bytes, max_side: int = 1024) -> np.ndarray:
-    """上传的纹样图 → 归一化灰度高度场（0~1，白=高=凸起）。
+def _pattern_height(gray: np.ndarray) -> tuple[np.ndarray, str]:
+    """灰度图 → 高度场（高=要刻）。
 
-    纹样图来自纹样原图，通常蓝底白花；白色区域是要留白（未刻）的部分，
-    暗色是要染靛蓝的凹槽。故取反：白 → 低（不刻），暗 → 高（刻得深）。
+    阴刻语义：凹槽处不上蜡 → 布料染靛蓝；凸起处上蜡 → 保持白花。
+    因此「要刻」的位置 = 染色位置 = 深色位置。
+
+    常见输入与期望高度：
+      · 蜡染实拍（蓝底白花）：暗蓝=染=要刻，白花=留白=不刻
+      · 线稿/拓片（白底黑线）：黑线=纹样=要刻，白底=不刻
+    两者期望完全一致 —— 都是「暗处高、亮处低」，故统一用暗度作高度。
+
+    旧实现按整体均值决定是否取反（mean<0.55），缺陷是：
+    「蓝底白花+大面积白」与「白底黑花」可能均值相同 → 判据失效。
+    这里只做统一暗度映射，不引入任何猜测性分支，
+    故对两类输入都正确。
+
+    返回 (高度场, 模式说明)。
     """
+    # 统一用暗度作高度：H = 1 - 亮度
+    return 1.0 - gray, "dark-carved"
+
+
+def image_to_height(image: bytes, max_side: int = 1024) -> np.ndarray:
+    """上传的纹样图 → 归一化灰度高度场（0~1，高=要刻）。"""
     # 上传体积硬上限，超出直接拒绝（避免超大图耗尽内存）
     if len(image) > MAX_UPLOAD_BYTES:
         raise ValueError(f"图片体积超出上限（{len(image)//1024//1024}MB > "
@@ -85,12 +103,9 @@ def image_to_height(image: bytes, max_side: int = 1024) -> np.ndarray:
         scale = max_side / max(im.size)
         im = im.resize((max(1, int(im.width * scale)),
                         max(1, int(im.height * scale))), Image.BILINEAR)
-    arr = np.asarray(im, dtype=np.float32) / 255.0
-    # 自动判别极性：
-    # 若图像整体偏暗（典型靛蓝底照片），取反让白花=不刻
-    if arr.mean() < 0.55:
-        arr = 1.0 - arr
-    return np.clip(arr, 0.0, 1.0)
+    gray = np.asarray(im, dtype=np.float32) / 255.0
+    height, _mode = _pattern_height(gray)
+    return np.clip(height, 0.0, 1.0)
 
 
 def carve(image_bytes: bytes, params: CarveParams):
@@ -170,15 +185,24 @@ def register(app):
         try:
             return _do_carve(req, Response, jsonify, as_stl)
         except Exception as e:
-            # 记录到服务端日志，但只回传概要，避免泄漏内部路径
-            app.logger.exception("carve 失败: %s", type(e).__name__)
             msg = str(e) or type(e).__name__
             low = msg.lower()
+            # 客户端输入错误属预期情况，记 warning 即可。
+            # 若按 exception 打 error，会产生大量堆栈日志淹没真正的服务端故障。
             if "unidentified" in low or "cannot identify" in low:
+                app.logger.warning("坏图片请求：%s", type(e).__name__)
                 return jsonify({"error": "bad_image",
                                 "issues": ["无法识别图片格式，请上传 PNG/JPG"]}), 400
+            # 参数格式错误（非法数值/过长/超范围）→ 400，属客户端问题
+            if isinstance(e, ValueError):
+                app.logger.warning("非法参数：%s", msg[:120])
+                return jsonify({"error": "bad_parameter",
+                                "issues": [msg[:120]]}), 400
             if "体积超出" in msg or "too large" in low:
+                app.logger.warning("上传超限：%s", msg[:80])
                 return jsonify({"error": "image_too_large", "issues": [msg]}), 413
+            # 真正的服务端故障：保留完整堆栈便于定位
+            app.logger.exception("carve 服务端故障: %s", type(e).__name__)
             return jsonify({"error": "carve_failed", "issues": [msg[:200]]}), 500
 
     def _do_carve(req, Response, jsonify, as_stl: bool):
@@ -191,18 +215,34 @@ def register(app):
             return jsonify({"error": "image 为空"}), 400
 
         def num(name, default, cast=float):
+            """安全解析数值参数。
+
+            必须拒绝而不是静默回落默认值，理由：
+            静默回落会掩盖用户的输入错误 —— 比如传入 "3.0abc"（手滑多打了字）
+            会被当成默认值，用户以为设了 3mm 实际是 2.5mm，结果与预期不符。
+            故：空值回落默认；非法值直接抛错，由 _handle 转成 400。
+            """
             raw = req.form.get(name)
-            if raw is None or raw == "":
+            if raw is None:
                 return default
+            raw = raw.strip()
+            if raw == "":
+                return default
+            #长度异常（超长数字串等）在解析前拦下，避免无谓的 float 转换
+            if len(raw) > 32:
+                raise ValueError(f"参数 {name} 过长（{len(raw)} 字符）")
             try:
-                return cast(raw)
+                v = cast(raw)
             except (TypeError, ValueError):
-                return default
+                raise ValueError(f"参数 {name} 不是合法数值：{raw[:20]}")
+            if cast is float and (v != v or v in (float("inf"), float("-inf"))):
+                raise ValueError(f"参数 {name} 超出可表示范围：{raw[:20]}")
+            return v
 
         try:
             tol = int(num("tolerance", 2, int))
-        except Exception:
-            tol = 2
+        except ValueError:
+            tol = 2      # tolerance 越界无实质风险，回退默认即可
         params = CarveParams.from_tolerance(
             tol,
             board_w=num("boardW", 15.0),

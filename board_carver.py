@@ -54,8 +54,10 @@ def validate_params(p: "CarveParams") -> tuple[bool, list[str]]:
                     ("板厚", p.thickness), ("刻纹深度", p.depth),
                     ("留边", p.margin), ("刀头半径", p.tool_radius),
                     ("倒角", p.bevel)):
-        if not np.isfinite(v):
-            issues.append(f"{name}数值非法（NaN/Inf）")
+        if np.isnan(v):
+            issues.append(f"{name}数值非法（NaN）")
+        elif np.isinf(v):
+            issues.append(f"{name}数值超出可表示范围（Inf）")
     if issues:
         return False, issues
 

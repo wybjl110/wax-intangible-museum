@@ -311,12 +311,148 @@ def round3_robustness(client) -> None:
     ck("不同纹样不串味", r1.data != r3.data)
 
 
+# ================================================================ 轮次 4
+def round4_logic_adversary(client) -> None:
+    section("逻辑缺陷对抗（针对算法隐含假设）")
+    from carve_api import _pattern_height, image_to_height
+
+    # ---- 4.1 极性判别（曾有严重缺陷）----
+    # 旧实现按均值决定是否取反 → 「亮底暗纹」会得到"暗纹反而更低"的错误结果
+    S = 120
+    light_bg = np.full((S, S), 240, dtype=np.float32)
+    light_bg[30:90, 30:90] = 30                      # 亮底 + 中心暗纹
+    dark_bg = np.full((S, S), 60, dtype=np.float32)
+    dark_bg[30:90, 30:90] = 235                      # 暗底 + 中心亮纹
+
+    h_light, _ = _pattern_height(light_bg / 255.0)
+    h_dark, _ = _pattern_height(dark_bg / 255.0)
+    # 统一语义：暗处 H 高（要刻）、亮处 H 低（留白）
+    ck("极性: 亮底暗纹 → 暗纹区H高", h_light[60, 60] > h_light[5, 5],
+       f"暗纹H={h_light[60,60]:.2f} 底H={h_light[5,5]:.2f}")
+    ck("极性: 暗底亮纹 → 亮纹区H低", h_dark[60, 60] < h_dark[5, 5],
+       f"亮纹H={h_dark[60,60]:.2f} 底H={h_dark[5,5]:.2f}")
+
+    # 同均值的两种图（旧判据会混淆）
+    #a: 亮底(195) + 顶部30行暗条(60)
+    a = np.full((S, S), 195, dtype=np.float32); a[:30] = 60
+    # b: 暗底(60) + 顶部30行亮条(235)
+    b = np.full((S, S), 60, dtype=np.float32); b[:30] = 235
+    ha, _ = _pattern_height(a / 255.0)
+    hb, _ = _pattern_height(b / 255.0)
+    # 统一语义：暗处H高。a 的暗条(顶30行)应高于其亮底；b 的暗底应低于其亮条。
+    ck("极性: 均值不可靠也能区分",
+       ha[5, 5] > ha[100, 100] and hb[5, 5] < hb[100, 100],
+       f"亮底图暗条H={ha[5,5]:.2f}>亮底H={ha[100,100]:.2f} / "
+       f"暗底图暗底H={hb[5,5]:.2f}<亮条H={hb[100,100]:.2f}")
+
+    # 随机图：H 恒等于 1-gray（无任何猜测分支）
+    rng = np.random.RandomState(7)
+    r = rng.rand(S, S).astype(np.float32)
+    hr, _ = _pattern_height(r)
+    ck("极性: H 恒等于 1-亮度（无分支）", np.allclose(hr, 1 - r, atol=1e-6))
+
+    # 均匀中灰不应崩
+    try:
+        hg, _ = _pattern_height(np.full((S, S), 0.5, dtype=np.float32))
+        ck("极性: 均匀中灰安全", np.isfinite(hg).all() and abs(hg.std()) < 1e-6)
+    except Exception as e:
+        ck("极性: 均匀中灰安全", False, type(e).__name__)
+
+    # ---- 4.2 高度场病态输入 ----
+    import trimesh
+    from board_carver import CarveParams, build_carve_geometry, check_closed
+
+    yy, xx = np.mgrid[0:64, 0:64]
+    chess = (((xx + yy) % 2 == 0)).astype(np.float32)
+    single = np.zeros((64, 64), dtype=np.float32); single[32, 32] = 1.0
+    line = np.zeros((64, 64), dtype=np.float32); line[32, :] = 1.0
+    pathological = [
+        ("全1(全刻)", np.ones((64, 64), dtype=np.float32)),
+        ("全0(不刻)", np.zeros((64, 64), dtype=np.float32)),
+        ("棋盘格", chess),
+        ("单像素点", single),
+        ("单行条纹", line),
+        ("随机噪声", rng.rand(64, 64).astype(np.float32)),
+    ]
+    for name, hf in pathological:
+        try:
+            g = build_carve_geometry(hf, CarveParams(depth=0.3, segments=60, bevel=0.12))
+            V, F = g["vertices"], g["faces"]
+            m = trimesh.Trimesh(vertices=V, faces=F, process=False)
+            ok = (np.isfinite(V).all() and check_closed(V, F)["closed"]
+                  and m.volume > 0)
+            ck(f"病态高度场[{name}]", ok,
+               f"闭合={check_closed(V,F)['closed']} 体积={m.volume:.1f}")
+        except Exception as e:
+            ck(f"病态高度场[{name}]", False, f"{type(e).__name__}: {str(e)[:40]}")
+
+    # ---- 4.3 参数解析必须显式报错而非静默回落 ----
+    evil = [
+        ("尾随垃圾", "3.0abc"), ("中文数字", "三"), ("hex", "0x10"),
+        ("超长数字", "9" * 300), ("Infinity", "Infinity"),
+        ("NaN字符串", "NaN"), ("科学记数溢出", "1e400"),
+    ]
+    png = make_png()
+    for name, val in evil:
+        try:
+            r = client.post("/api/carve/board",
+                            data={"image": (io.BytesIO(png), "p.png"), "depth": val},
+                            content_type="multipart/form-data")
+            ok = r.status_code == 400
+            j = r.get_json() if "json" in r.headers.get("Content-Type", "") else {}
+            note = (j.get("issues") or [""])[0][:36]
+            ck(f"参数拒绝[{name}]", ok, f"{r.status_code} {note}")
+        except Exception as e:
+            ck(f"参数拒绝[{name}]", False, type(e).__name__)
+
+    # 合法边界值须被接受
+    good = [("空值回落", "", 200), ("正常值", "3.5", 200),
+            ("0(下限)", "0", 200), ("前导+", "+3.0", 200)]
+    for name, val, want in good:
+        d = {"image": (io.BytesIO(png), "p.png")}
+        if val != "":
+            d["depth"] = val
+        r = client.post("/api/carve/board", data=d, content_type="multipart/form-data")
+        ck(f"参数接受[{name}]", r.status_code == want, f"HTTP {r.status_code}")
+
+    # ---- 4.4 缓存隔离 ----
+    import carve_api
+    from board_carver import CarveParams
+
+    def mk(seed: int) -> bytes:
+        from PIL import Image
+        rng = np.random.RandomState(seed)
+        img = np.full((80, 80, 3), (30, 45, 90), dtype=np.uint8)
+        y2, x2 = np.mgrid[0:80, 0:80]
+        img[np.hypot(x2 - 40, y2 - 40) < 12 + rng.randint(0, 8)] = (240, 238, 232)
+        b = io.BytesIO(); Image.fromarray(img).save(b, "PNG")
+        return b.getvalue()
+
+    same_img = mk(1)
+    g1, _, m1 = carve_api.carve(same_img, CarveParams(depth=0.2, segments=60))
+    g2, _, m2 = carve_api.carve(same_img, CarveParams(depth=0.4, segments=60))
+    ck("缓存: 同图不同深度不串味", g1 != g2 and abs(m1["maxCarve"] - m2["maxCarve"]) > 0.01,
+       f"槽深 {m1['maxCarve']:.3f} vs {m2['maxCarve']:.3f}")
+    g3, _, _ = carve_api.carve(mk(2), CarveParams(depth=0.2, segments=60))
+    ck("缓存: 不同图不串味", g1 != g3)
+
+    # 容量与内存
+    for i in range(40):
+        carve_api.carve(mk(i % 8), CarveParams(depth=0.1 + i * 0.01, segments=60))
+    st = carve_api.cache_stats()
+    ck("缓存: 容量受控", st["size"] <= st["max"], f"{st['size']}/{st['max']}")
+    mem = sum(len(v[0]) + len(v[1]) for v in carve_api._CACHE.values()) / 1024 / 1024
+    ck("缓存: 内存 < 40MB", mem < 40, f"{mem:.1f} MB")
+    carve_api.clear_cache()
+
+
 def main() -> int:
     import server
     client = server.app.test_client()
     round1_integration(client)
     round2_extremes(client)
     round3_robustness(client)
+    round4_logic_adversary(client)
 
     print("\n" + "=" * 54)
     if FAILED:
