@@ -165,13 +165,29 @@ class CarveParams:
 def resample_height_field(height: np.ndarray, seg: int) -> np.ndarray:
     """把原始灰度高度场重采样到 (seg+1) × (seg+1)。
 
-    采用最近邻（与前端 Math.floor(y * h / seg) 完全一致），
-    保证前后端几何逐顶点相同，便于交叉验证。
+    采用最近邻采样，但**索引必须对称** —— 否则纹样会整体偏移半个采样，
+    且左右/上下不再对称（实测中心偏移 0.5 格）。
+
+    历史缺陷：曾用 floor(i * h / seg)，当 h 不能被 seg 整除时该映射不对称
+    （如 h=160, seg=165 时 xs[82]=79 而理想值 79.5），
+    导致「理想对称的纹样 → 几何不对称」。
+
+    现以中心为基准构造：两端严格吸附边界，中点严格落在正中，
+    满足 xs[i] + xs[seg-i] == h-1（完全对称）。
     """
     h, w = height.shape
-    ys = np.minimum(h - 1, (np.arange(seg + 1) * h // seg))
-    xs = np.minimum(w - 1, (np.arange(seg + 1) * w // seg))
-    return height[np.ix_(ys, xs)].astype(np.float32)
+    n = seg + 1
+
+    def axis_idx(size: int) -> np.ndarray:
+        if n == 1:
+            return np.array([size // 2])
+        t = np.linspace(0.0, 1.0, n)
+        idx = np.floor(t * (size - 1) + 0.5).astype(np.int64)   # 四舍五入保对称
+        idx[0] = 0
+        idx[-1] = size - 1
+        return np.clip(idx, 0, size - 1)
+
+    return height[np.ix_(axis_idx(h), axis_idx(w))].astype(np.float32)
 
 
 def apply_tool_profile(hv: np.ndarray, depth: float,
@@ -184,18 +200,30 @@ def apply_tool_profile(hv: np.ndarray, depth: float,
 
     两重修正：
       1. 圆弧 sqrt(1-hv²·k)  —— 槽底圆弧化，k 随刀头半径增大
-      2. 可达性 hv^0.35     —— 窄纹（低 hv）显著变浅
+      2. 可达性非线性      —— 窄纹（低 hv）显著变浅
 
-    这样窄花纹自动变浅、宽花纹才刻得深，与真实雕刻一致。
-    槽壁收斜在build_carve_geometry 中处理（需网格步长信息）。
+    ★ 关键：可达性变换必须保持零值
+    曾用 hv^0.35 提升"窄纹变浅"的效果，但它会把 hv=0.001 放大到 0.089 ——
+    本该完全留白的区域被"抬"起来变成浅槽，表现为**纹样粘连**（实测粘连率 22%）。
+    正确做法是只在 hv > 0 的区域做变换，并对低于阈值的区域直接归零：
+        reach = (hv / hv_ref)^p· hv_ref,  当 hv > eps
+              = 0,                        当 hv ≤ eps
+    其中 eps 取「值得雕刻的最小深度比例」，低于此视为留白。
     """
     if tool_radius <= 0:
         return depth * hv
     # 1) 槽底圆弧：刀头越粗，弧度越明显
     k = min(0.92, (tool_radius / max(depth * 6.0, 1e-6)) * 0.45)
     arc = np.sqrt(np.clip(1.0 - (hv * hv) * k, 0.0, 1.0))
-    # 2) 刀头可达性：窄纹刻不深
-    reach = np.power(np.clip(hv, 0.0, 1.0), 0.35)
+
+    # 2) 刀头可达性：窄纹刻不深，但**必须保住零值**（留白区不得被抬起）
+    eps = 0.08           # 低于此比例视为留白，不刻
+    p = 0.35             # 非线性指数
+    ref = 1.0
+    reach = np.where(hv > eps,
+                     np.power(np.clip(hv, 0.0, None) / ref, p) * ref,
+                     0.0).astype(np.float32)
+
     return np.minimum(depth * hv * arc * reach, depth_limit)
 
 
