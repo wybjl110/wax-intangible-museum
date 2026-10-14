@@ -2267,6 +2267,12 @@
                             <span id="print3dMeshStat" class="text-xs text-ink-light font-mono"></span>
                         </div>
 
+                        <!-- 加工可行性提示 -->
+                        <div id="print3dPrintTip" class="hidden mb-3 px-3 py-2 rounded-lg text-xs text-amber-700"
+                             style="background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.2)">
+                            <i class="fas fa-exclamation-triangle mr-1"></i><span></span>
+                        </div>
+
                         <!-- 视图切换 -->
                         <div class="flex gap-2 mb-4">
                             <button onclick="print3d.setView('3d')" id="print3dTab3d" class="px-4 py-2 rounded-lg text-sm font-medium bg-dye text-white transition">3D 实体</button>
@@ -2332,8 +2338,9 @@
                                 <div class="flex justify-between text-xs text-ink-light mb-1">
                                     <span>刻纹深度</span><span id="print3dDepthVal" class="font-mono">2.5 mm</span>
                                 </div>
-                                <input type="range" id="print3dDepth" min="0.5" max="6" step="0.1" value="2.5" oninput="print3d.updateParam('depth',this.value)"
+                                <input type="range" id="print3dDepth" min="0.5" max="6.3" step="0.1" value="2.5" oninput="print3d.updateParam('depth',this.value)"
                                     class="w-full accent-dye cursor-pointer">
+                                <p class="text-[11px] text-ink-light mt-0.5">上限 6.3mm（板厚 18mm × 35%，超出会刻穿底面）</p>
                             </div>
                             <div>
                                 <div class="flex justify-between text-xs text-ink-light mb-1">
@@ -2341,6 +2348,22 @@
                                 </div>
                                 <input type="range" id="print3dLayer" min="1" max="5" step="1" value="3" oninput="print3d.updateParam('layers',this.value)"
                                     class="w-full accent-dye cursor-pointer">
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-xs text-ink-light mb-1">
+                                    <span>刻刀刀头</span><span id="print3dToolVal" class="font-mono">φ1.6 mm</span>
+                                </div>
+                                <input type="range" id="print3dTool" min="0.4" max="2.4" step="0.1" value="1.6" oninput="print3d.updateParam('toolRadius',this.value)"
+                                    class="w-full accent-dye cursor-pointer">
+                                <p class="text-[11px] text-ink-light mt-0.5">刀头越粗，细花纹刻得越浅</p>
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-xs text-ink-light mb-1">
+                                    <span>板边倒角</span><span id="print3dBevelVal" class="font-mono">1.2 mm</span>
+                                </div>
+                                <input type="range" id="print3dBevel" min="0" max="3" step="0.1" value="1.2" oninput="print3d.updateParam('bevel',this.value)"
+                                    class="w-full accent-dye cursor-pointer">
+                                <p class="text-[11px] text-ink-light mt-0.5">防搬运崩边、便于脱模</p>
                             </div>
                             <div class="grid grid-cols-2 gap-4">
                                 <div>

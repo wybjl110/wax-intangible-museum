@@ -19,7 +19,7 @@ from collections import OrderedDict
 import numpy as np
 from PIL import Image
 
-from board_carver import CarveParams, build_carve_geometry, check_closed
+from board_carver import CarveParams, build_carve_geometry, check_closed, validate_params
 from board_export import to_glb, to_stl_binary
 
 # ---------------------------------------------------------------- 缓存
@@ -79,9 +79,10 @@ def image_to_height(image: bytes, max_side: int = 1024) -> np.ndarray:
 
 
 def carve(image_bytes: bytes, params: CarveParams):
-    """核心：图 + 参数 → GLB 字节 + 元信息（带缓存）。
+    """核心：图 + 参数 → GLB + STL + 元信息（带缓存）。
 
-    返回 (glb, stl, meta)。GLB 供前端渲染，STL 供打印 —— 一次计算两者复用。
+    返回 (glb, stl, meta)。校验不通过时返回 (None, None, {error,...})。
+    GLB 供前端渲染，STL 供打印 —— 一次计算两者复用。
     """
     import hashlib
     key = (params.cache_key() + "|"
@@ -92,6 +93,13 @@ def carve(image_bytes: bytes, params: CarveParams):
         return glb, stl, dict(meta, cached=True)
 
     hf = image_to_height(image_bytes)
+
+    # 制造可行性校验：不通过则拒绝建模型，
+    # 避免返回"看似成功实则刻穿/崩边"的坏几何
+    ok, issues = validate_params(params)
+    if not ok:
+        return None, None, {"error": "unmanufacturable", "issues": issues}
+
     t0 = time.perf_counter()
     geo = build_carve_geometry(hf, params)
     elapsed = (time.perf_counter() - t0) * 1000
@@ -154,9 +162,14 @@ def register(app):
             depth=num("depth", 2.5) / 10.0,   # mm → cm
             layers=int(num("layers", 3, int)),
             margin=num("margin", 0.075),
+            tool_radius=num("toolRadius", 0.8),
+            bevel=num("bevel", 1.2) / 10.0,   # mm → cm
         )
 
         glb, stl, meta = carve(data, params)
+        if glb is None:
+            # 制造可行性不通过 → 422，前端据此提示而非默默给出坏模型
+            return jsonify(meta), 422
 
         headers = {
             "X-Build-Ms": str(meta["buildMs"]),
@@ -164,6 +177,10 @@ def register(app):
             "X-Vert-Count": str(meta["vertexCount"]),
             "X-Closed": "1" if meta["closed"] else "0",
             "X-Cache": "hit" if meta.get("cached") else "miss",
+            "X-Max-Carve": f"{meta['maxCarve']:.4f}",
+            "X-Remaining-Wall": f"{meta['remainingWall']:.4f}",
+            "X-Max-Tilt": f"{meta['maxTiltDeg']:.1f}",
+            "X-Needs-Support": "1" if meta["needsSupport"] else "0",
         }
 
         if as_stl:

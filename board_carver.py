@@ -28,19 +28,63 @@ import numpy as np
 # 与前端保持一致
 BOARD_THICKNESS = 1.8  # 木板厚度 cm
 
+# ---- 工艺约束（可在建模型前校验，避免产出不可制造的几何）----
+# 木刻/蜡染刻板由刀具下刻，槽底必然是尖V 形而非方槽
+DEFAULT_TOOL_RADIUS = 0.8   # 刻刀刀尖半径 cm（≈φ1.6 圆刀）
+MIN_WALL_RATIO = 0.35        # 槽底剩余壁厚 ≥ 板厚 ×此比例，否则底面被刻穿
+MAX_SLOPE_DEG = 55.0         # 槽壁最大倾角，超出需支撑材料，FDM 不利
+
 # 分段数档位（对应前端「简化度」0~4），值越大越精细
 SEGMENTS_BY_TOLERANCE = [220, 190, 165, 135, 105]
 # 各档位对应的高度场容差阈值（像素），与前端 TOLERANCE_PX 对齐
 TOLERANCE_PX = [0.8, 1.4, 2.1, 3.2, 4.8]
 
 
-class CarveParams:
-    """一次刻板请求的参数集合。"""
+def validate_params(p: "CarveParams") -> tuple[bool, list[str]]:
+    """制造可行性校验。
 
-    __slots__ = ("board_w", "board_d", "thickness", "depth", "layers", "segments", "margin")
+    返回 (是否合法, 问题列表)。不合法时调用方应拒绝建模型 ——
+    宁可报错，也不能给出一个"看起来对但刻不出/切不断"的模型。
+    """
+    issues = []
+    # 1. 刻纹深度不得吃穿板面
+    max_depth = p.thickness * MIN_WALL_RATIO
+    if p.depth > max_depth:
+        issues.append(
+            f"刻纹深度 {p.depth * 10:.1f}mm 超过板厚允许的 "
+            f"{max_depth * 10:.1f}mm（板厚 {p.thickness * 10:.1f}mm × {MIN_WALL_RATIO:.0%}），"
+            f"刻穿后底面将破损"
+        )
+    # 2. 刀具半径与槽宽须匹配，否则槽窄于刀头无法成形
+    min_slot = p.tool_radius * 0.6
+    if min_slot >= p.board_w * 0.5:
+        issues.append(f"刀头半径 {p.tool_radius}cm 对 {p.board_w * 10:.0f}cm 板面过大")
+    # 3. 留边宽度
+    if p.margin < 0.03:
+        issues.append(f"留边 {p.margin:.1%} 过窄，板体易在边缘崩裂（建议 ≥ 3%）")
+    # 4. 分段数下限，否则轮廓失真
+    if p.segments < 40:
+        issues.append(f"网格分段 {p.segments} 过低，纹样细节将失真（建议 ≥ 40）")
+    return (len(issues) == 0, issues)
+
+
+class CarveParams:
+    """一次刻板请求的参数集合。
+
+    工艺含义：
+      depth       槽深（阴刻向下凹陷）
+      tool_radius 刻刀刀尖半径 —— 槽的圆底半径，由刀具形状决定而非任意指定
+      bevel       板边倒角宽（防崩裂 + 便于脱模）
+      layers      刻纹层次
+    """
+
+    __slots__ = ("board_w", "board_d", "thickness", "depth", "layers", "segments",
+                 "margin", "tool_radius", "bevel", "max_slope_deg")
 
     def __init__(self, board_w=15.0, board_d=15.0, thickness=BOARD_THICKNESS,
-                 depth=0.25, layers=3, segments=165, margin=0.075):
+                 depth=0.25, layers=3, segments=165, margin=0.075,
+                 tool_radius=DEFAULT_TOOL_RADIUS, bevel=0.12,
+                 max_slope_deg=MAX_SLOPE_DEG):
         self.board_w = float(board_w)
         self.board_d = float(board_d)
         self.thickness = float(thickness)
@@ -48,11 +92,19 @@ class CarveParams:
         self.layers = int(layers)
         self.segments = int(segments)
         self.margin = float(margin)
+        self.tool_radius = float(tool_radius)
+        self.bevel = float(bevel)
+        self.max_slope_deg = float(max_slope_deg)
 
     @property
     def layer_mix(self) -> float:
         """层次混合系数，与前端 (layers-1)/4 一致。"""
         return (self.layers - 1) / 4.0
+
+    @property
+    def max_depth(self) -> float:
+        """工艺允许的最大槽深（槽底须留足壁厚）。"""
+        return self.thickness * MIN_WALL_RATIO
 
     @staticmethod
     def from_tolerance(tol_index: int, **kw) -> "CarveParams":
@@ -66,7 +118,8 @@ class CarveParams:
         return "|".join(
             f"{v:.4f}" if isinstance(v, float) else str(v)
             for v in (self.board_w, self.board_d, self.thickness,
-                      self.depth, self.layers, self.segments, self.margin)
+                      self.depth, self.layers, self.segments, self.margin,
+                      self.tool_radius, self.bevel, self.max_slope_deg)
         )
 
     def to_dict(self) -> dict:
@@ -75,6 +128,9 @@ class CarveParams:
             "thickness": self.thickness, "depth": self.depth,
             "layers": self.layers, "segments": self.segments,
             "margin": self.margin, "layerMix": self.layer_mix,
+            "toolRadius": self.tool_radius, "bevel": self.bevel,
+            "maxSlopeDeg": self.max_slope_deg,
+            "maxDepth": self.max_depth,
         }
 
 
@@ -88,6 +144,59 @@ def resample_height_field(height: np.ndarray, seg: int) -> np.ndarray:
     ys = np.minimum(h - 1, (np.arange(seg + 1) * h // seg))
     xs = np.minimum(w - 1, (np.arange(seg + 1) * w // seg))
     return height[np.ix_(ys, xs)].astype(np.float32)
+
+
+def apply_tool_profile(hv: np.ndarray, depth: float,
+                       tool_radius: float, depth_limit: float) -> np.ndarray:
+    """按刻刀几何修正槽形 —— 这是真实木刻/蜡染刻板的核心特征。
+
+    刀具下刻出来的槽并非方槽，而是：
+      · 槽底为刀尖半径决定的**圆弧**过渡
+      · 窄处刻不深 —— 刀具开不进窄缝，深槽需要足够宽的入口
+
+    两重修正：
+      1. 圆弧 sqrt(1-hv²·k)  —— 槽底圆弧化，k 随刀头半径增大
+      2. 可达性 hv^0.35     —— 窄纹（低 hv）显著变浅
+
+    这样窄花纹自动变浅、宽花纹才刻得深，与真实雕刻一致。
+    槽壁收斜在build_carve_geometry 中处理（需网格步长信息）。
+    """
+    if tool_radius <= 0:
+        return depth * hv
+    # 1) 槽底圆弧：刀头越粗，弧度越明显
+    k = min(0.92, (tool_radius / max(depth * 6.0, 1e-6)) * 0.45)
+    arc = np.sqrt(np.clip(1.0 - (hv * hv) * k, 0.0, 1.0))
+    # 2) 刀头可达性：窄纹刻不深
+    reach = np.power(np.clip(hv, 0.0, 1.0), 0.35)
+    return np.minimum(depth * hv * arc * reach, depth_limit)
+
+
+def slope_limit_depth(depth: np.ndarray, cell: float,
+                      max_slope_deg: float) -> np.ndarray:
+    """按允许倾角钳制槽深，使槽壁自板面自然收斜。
+
+    网格步长 cell = 每格实际长度（cm）。相邻格高差 Δh 对应倾角
+        tan(θ) = Δh / cell
+    要保证 θ ≤ max_slope_deg，即 Δh ≤ cell · tan(θ)。
+    用逐点累积斜率限制（各向同性，视觉更自然）：
+        limit_i = min(depth_i, limit_{i-1} + cell·tanθ)
+    这比简单钳制更能保留整体形状，同时杜绝垂直壁。
+    """
+    if max_slope_deg <= 0 or cell <= 0:
+        return depth
+    tan_t = np.tan(np.radians(max(max_slope_deg, 1.0)))
+    step = cell * tan_t                      # 每格允许的最大高差
+
+    # 沿两个主轴各做一次斜率限制（4 邻域传播），再取两者的较小值
+    def limit_axis(a):
+        out = np.array(a, dtype=np.float32, copy=True)
+        for i in range(1, out.shape[0]):
+            out[i] = np.minimum(out[i], out[i - 1] + step)
+        for i in range(out.shape[0] - 2, -1, -1):
+            out[i] = np.minimum(out[i], out[i + 1] + step)
+        return out
+
+    return np.minimum(limit_axis(depth), limit_axis(depth.T).T)
 
 
 def build_carve_geometry(height: np.ndarray, params: CarveParams) -> dict:
@@ -107,7 +216,6 @@ def build_carve_geometry(height: np.ndarray, params: CarveParams) -> dict:
     # ---- 顶面网格 ----
     # 与 PlaneGeometry(w,d,seg,seg).rotateX(-PI/2) 的顶点排列一致：
     # 行优先，u 沿 +X，v 沿 +Z（rotateX 后原 v 轴映射到 +Z）
-    # PlaneGeometry 的 y 分量是 1 - v（v=1 在 -Z 端），这里直接构造等价网格
     us = (np.arange(n) / seg).astype(np.float32)
     xs = (us - 0.5) * bw                       # -w/2 .. +w/2
     zs = (0.5 - us) * bd                       # +d/2 .. -d/2（与 PlaneGeometry 一致）
@@ -123,8 +231,33 @@ def build_carve_geometry(height: np.ndarray, params: CarveParams) -> dict:
     edge = np.clip(np.minimum(ex, ez), 0.0, 1.0)
     falloff = edge * edge * (3.0 - 2.0 * edge)   # smoothstep，一阶导为 0
 
-    # 阴刻：向下凹陷；层次混合让深浅错落更自然
-    carve = hv * depth * (1.0 - layer_mix + hv * layer_mix) * falloff
+    # 层次混合让深浅错落更自然
+    blended = hv * (1.0 - layer_mix + hv * layer_mix)
+
+    # 刀具体成形：窄纹自动变浅、槽底圆弧过渡
+    carve = apply_tool_profile(blended, depth, params.tool_radius,
+                               params.max_depth)
+
+    # 槽壁收斜：按允许倾角做斜率限制，杜绝垂直壁（利于FDM 免支撑）
+    if params.max_slope_deg > 0:
+        cell = max(bw, bd) / max(seg, 1)      # 每格实际长度 cm
+        carve = slope_limit_depth(carve, cell, params.max_slope_deg)
+
+    # 边缘衰减（smoothstep）与刀具体修正相乘
+    carve = carve * falloff
+
+    # 板边倒角：最外 bevel 宽度内斜切下沉（防崩裂 / 便于脱模）
+    # 用真实物理宽度：距离板边 d_phys cm 内的顶点按 smoothstep 下沉。
+    # 注意：carve 是「向下深度」的正值，倒角深度同号，
+    #取max 让刻槽优先于倒角（刻槽处不受倒角影响），避免板角两侧叠加出过深坑。
+    if params.bevel > 0:
+        half_w = bw / 2.0
+        half_d = bd / 2.0
+        d_phys = np.minimum(half_w - np.abs(gx), half_d - np.abs(gz))
+        bz = np.clip(d_phys / max(params.bevel, 1e-6), 0.0, 1.0)
+        bevel_fall = bz * bz * (3.0 - 2.0 * bz)
+        carve = np.maximum(carve, params.bevel * (1.0 - bevel_fall))
+
     top_y = -carve
 
     top_verts = np.stack([gx.ravel(), top_y.ravel(), gz.ravel()], axis=1).astype(np.float32)
@@ -186,6 +319,21 @@ def build_carve_geometry(height: np.ndarray, params: CarveParams) -> dict:
 
     normals = compute_normals(vertices, faces)
 
+    # ---- 加工可行性指标 ----
+    # 槽底剩余壁厚：板底(-th)到最深槽底(top_y.min())之差
+    remaining_wall = float(top_y.min() - (-th))
+    # 最大倾角：顶面法线偏离竖直方向的角度（仅统计板缘倒角区之外，
+    # 倒角本身是设计意图的斜面，不应计入"需支撑"判定）
+    edge_mask = np.zeros((n, n), dtype=bool)
+    band = max(1, int(round(params.bevel / max(bw, 1e-6) * seg * 2)) + 1)
+    edge_mask[:band, :] = edge_mask[-band:, :] = True
+    edge_mask[:, :band] = edge_mask[:, -band:] = True
+    top_n = normals[: n * n, 1].reshape(n, n)[~edge_mask]
+    tilt = np.degrees(np.arccos(np.clip(np.abs(top_n), 0.0, 1.0)))
+    max_tilt = float(tilt.max()) if tilt.size else 0.0
+    # 超陡壁占比（>70° 视为需支撑区域）
+    steep_ratio = float((tilt > 70.0).mean()) if tilt.size else 0.0
+
     meta = {
         "segments": seg,
         "boardW": bw,
@@ -193,7 +341,13 @@ def build_carve_geometry(height: np.ndarray, params: CarveParams) -> dict:
         "thickness": th,
         "reliefDepth": depth,
         "margin": margin,
+        "toolRadius": params.tool_radius,
+        "bevel": params.bevel,
         "maxCarve": float(-top_y.min()),
+        "remainingWall": remaining_wall,
+        "maxTiltDeg": max_tilt,
+        "steepRatio": steep_ratio,
+        "needsSupport": bool(steep_ratio > 0.02),
         "vertexCount": int(len(vertices)),
         "faceCount": int(len(faces)),
     }

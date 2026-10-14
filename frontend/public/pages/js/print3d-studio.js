@@ -956,7 +956,19 @@ import { OrbitControls } from './OrbitControls.module.js';
           if (e) e.textContent = TOLERANCE_LABEL[this._tolerance] || '标准';
         },
         wood: v => { this._wood = v; },
-        size: v => { this._size = parseFloat(v); }
+        size: v => { this._size = parseFloat(v); },
+        // 刀头直径 mm（界面显示刀具规格）
+        toolRadius: v => {
+          this._toolRadius = parseFloat(v);
+          const e = document.getElementById('print3dToolVal');
+          if (e) e.textContent = 'φ' + this._toolRadius.toFixed(1) + ' mm';
+        },
+        // 板边倒角 mm
+        bevel: v => {
+          this._bevel = parseFloat(v);
+          const e = document.getElementById('print3dBevelVal');
+          if (e) e.textContent = this._bevel.toFixed(1) + ' mm';
+        }
       };
       if (!labels[key]) return;
       labels[key](value);
@@ -972,8 +984,9 @@ import { OrbitControls } from './OrbitControls.module.js';
         this._rebuildRemote();
         return;
       }
-      // 深度/层次/简化度：几何参数 → 走后端重算（防抖，避免拖动时狂发请求）
-      if (key === 'depth' || key === 'layers' || key === 'tolerance') {
+      // 深度/层次/简化度/刀具/倒角：几何参数 → 走后端重算（防抖）
+      if (key === 'depth' || key === 'layers' || key === 'tolerance'
+        || key === 'toolRadius' || key === 'bevel') {
         this._scheduleRemote();
         this.updateSpec();
         return;
@@ -1004,6 +1017,10 @@ import { OrbitControls } from './OrbitControls.module.js';
         const geo = this.parseGLB(r.buffer);
         this._applyCarveGeometry(geo, r.meta);
       } catch (err) {
+        if (err.unmanufacturable) {
+          this.toast('参数超出可制造范围：' + (err.issues[0] || ''));
+          return;
+        }
         console.warn('[刻板] 后端重建失败，回退本地:', err);
         if (this._heightData && this._heightData.w) this.rebuild();
         else this.toast('模型重建失败，已保留原模型');
@@ -1069,8 +1086,18 @@ import { OrbitControls } from './OrbitControls.module.js';
       fd.append('layers', String(this._layers));
       fd.append('boardW', String(this._size));
       fd.append('boardD', String(this._size));
+      fd.append('toolRadius', String(this._toolRadius != null ? this._toolRadius : 0.8));
+      fd.append('bevel', String(this._bevel != null ? this._bevel : 1.2));
 
       const r = await fetch('/api/carve/board', { method: 'POST', body: fd });
+      if (r.status === 422) {
+        // 制造可行性校验不通过 —— 明确告知原因，不静默产出坏模型
+        const err = await r.json().catch(() => ({}));
+        const e = new Error(err.error || 'unmanufacturable');
+        e.issues = err.issues || [];
+        e.unmanufacturable = true;
+        throw e;
+      }
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const buf = await r.arrayBuffer();
       const meta = {
@@ -1178,12 +1205,22 @@ import { OrbitControls } from './OrbitControls.module.js';
       }
       this.setView(this._view || '3d');
       this.updateSpec();
-      // 标题栏展示面数与构建耗时，便于判断后端建模是否生效
+      // 标题栏展示面数、构建耗时与加工可行性
       const stat = document.getElementById('print3dMeshStat');
       if (stat && meta) {
         const ms = meta.buildMs ? (meta.cached ? '缓存命中' : meta.buildMs + 'ms') : '';
         stat.textContent = (meta.faceCount || 0).toLocaleString() + ' 三角面'
           + (ms ? ' · ' + ms : '');
+        // 超陡壁占比高时提示需支撑（FDM 打印常识）
+        const tip = document.getElementById('print3dPrintTip');
+        if (tip) {
+          if (meta.needsSupport) {
+            tip.textContent = '槽壁较陡，3D 打印需加支撑';
+            tip.classList.remove('hidden');
+          } else {
+            tip.classList.add('hidden');
+          }
+        }
       }
     },
 
@@ -1207,6 +1244,10 @@ import { OrbitControls } from './OrbitControls.module.js';
           this._heightData = {};   // 标记"已有模型"，避免 clearMesh 重建演示态
           this._applyCarveGeometry(geo, r.meta);
         } catch (err) {
+          if (err.unmanufacturable) {
+            this.toast('参数超出可制造范围：' + (err.issues[0] || ''));
+            return;   // 保留上一个可用模型，不覆盖
+          }
           console.warn('[刻板] 后端不可用，回退前端建模:', err);
           // 回退：前端本地建模，保证离线/静态部署仍可用
           try {
@@ -1682,8 +1723,15 @@ import { OrbitControls } from './OrbitControls.module.js';
           fd.append('layers', String(this._layers));
           fd.append('boardW', String(this._size));
           fd.append('boardD', String(this._size));
+          fd.append('toolRadius', String(this._toolRadius != null ? this._toolRadius : 0.8));
+          fd.append('bevel', String(this._bevel != null ? this._bevel : 1.2));
 
           const r = await fetch('/api/carve/stl', { method: 'POST', body: fd });
+          if (r.status === 422) {
+            const err = await r.json().catch(() => ({}));
+            this.toast('参数超出可制造范围：' + ((err.issues || [])[0] || ''));
+            return;
+          }
           if (!r.ok) throw new Error('HTTP ' + r.status);
           const buf = await r.arrayBuffer();
           this._downloadBlob(new Blob([buf], { type: 'model/stl' }), 'carved_board.stl');

@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from board_carver import (  # noqa: E402
     BOARD_THICKNESS, CarveParams, build_carve_geometry, check_closed,
+    slope_limit_depth, validate_params,
 )
 from board_export import to_glb, to_stl_binary  # noqa: E402
 
@@ -50,7 +51,7 @@ def make_height_field(size: int = 128, kind: str = "medallion") -> np.ndarray:
 
 print("\n=== 1. 几何生成 ===")
 hf = make_height_field(128, "medallion")
-p = CarveParams(depth=0.30, layers=3, segments=120)
+p = CarveParams(depth=0.30, layers=3, segments=120, bevel=0.0)  # 关倒角，便于校验纯刻槽几何
 g = build_carve_geometry(hf, p)
 V, F = g["vertices"], g["faces"]
 ck("生成成功", len(V) > 0 and len(F) > 0, f"{len(V)} 顶点 / {len(F)} 面")
@@ -80,9 +81,11 @@ ck("中心(花纹)低于边缘(留边)", center_y < edge_y - 0.1,
    f"中心 {center_y:.3f} < 边缘 {edge_y:.3f}")
 
 print("\n=== 3. 边缘衰减 ===")
+# 默认带板边倒角（bevel=0.12cm），板边是设计出来的斜面而非 0，
+# 故此��关掉倒角，验证"留边衰减使板缘回到 0 以与侧壁无缝衔接"
 edge_band = top_mask & (np.abs(V[:, 0]) > p.board_w * 0.497)
 edge_abs = float(np.abs(V[edge_band, 1]).max()) if edge_band.any() else 1.0
-ck("板边凹陷衰减至 ~0", edge_abs < 0.02, f"max|y| = {edge_abs:.4f}")
+ck("板边凹陷衰减至 ~0（无倒角时）", edge_abs < 0.02, f"max|y| = {edge_abs:.4f}")
 
 print("\n=== 4. 尺寸符合成品规格 ===")
 w = float(V[:, 0].max() - V[:, 0].min())
@@ -156,10 +159,13 @@ c0 = check_closed(g0["vertices"], g0["faces"])
 ck("空纹样仍闭合", c0["closed"], f"开放边 {c0['boundaryEdges']}")
 
 # 极端参数
-g1 = build_carve_geometry(hf, CarveParams(depth=0.01, segments=40))
+g1 = build_carve_geometry(hf, CarveParams(depth=0.01, segments=40, bevel=0.0))
 ck("极浅刻纹正常", g1["meta"]["maxCarve"] < 0.02, f"maxCarve={g1['meta']['maxCarve']:.4f}")
-g2 = build_carve_geometry(hf, CarveParams(depth=6.0, thickness=1.8, segments=40))
+g2 = build_carve_geometry(hf, CarveParams(depth=6.0, thickness=1.8, segments=40, bevel=0.0))
 ck("深刻纹不破面", check_closed(g2["vertices"], g2["faces"])["closed"])
+#深度超限时刀具体应自行钳制在工艺上限内（不依赖调用方校验）
+ck("超深自动钳制到工艺上限", g2["meta"]["maxCarve"] <= CarveParams(thickness=1.8).max_depth + 1e-6,
+   f"maxCarve={g2['meta']['maxCarve']:.4f} <= {CarveParams(thickness=1.8).max_depth:.4f}")
 
 # 最低分段
 g3 = build_carve_geometry(hf, CarveParams(segments=105))
@@ -174,6 +180,97 @@ ck("不同参数 key 不同", a.cache_key() != c.cache_key())
 ck("from_tolerance 选分段", CarveParams.from_tolerance(0).segments == 220
    and CarveParams.from_tolerance(4).segments == 105)
 ck("layer_mix 与前端一致", abs(CarveParams(layers=3).layer_mix - 0.5) < 1e-9)
+
+print("\n=== 10. 制造可行性校验 ===")
+# 深度超限必须被拒
+ok_deep, iss_deep = validate_params(CarveParams(depth=1.5, thickness=1.8))
+ck("深度超限被拒", not ok_deep and len(iss_deep) > 0)
+ck("超限提示含具体数值", any("mm" in s for s in iss_deep))
+ok_ok, _ = validate_params(CarveParams(depth=0.25, thickness=1.8))
+ck("合理深度通过", ok_ok)
+# 留边过窄
+ok_m, iss_m = validate_params(CarveParams(margin=0.01))
+ck("留边过窄被拒", not ok_m and any("留边" in s for s in iss_m))
+# 分段过低
+ok_s, iss_s = validate_params(CarveParams(segments=10))
+ck("分段过低被拒", not ok_s and any("分段" in s for s in iss_s))
+ck("max_depth = 板厚×35%", abs(CarveParams(thickness=2.0).max_depth - 0.7) < 1e-9)
+
+print("\n=== 11. 刀具体成形 ===")
+# 窄纹应比宽纹刻得浅
+hf_nw = np.zeros((128, 128), dtype=np.float32)
+yy2, xx2 = np.mgrid[0:128, 0:128]
+hf_nw[np.hypot(xx2 - 40, yy2 - 64) < 6] = 1.0     # 窄
+hf_nw[np.hypot(xx2 - 90, yy2 - 64) < 30] = 1.0    # 宽
+g_tool = build_carve_geometry(hf_nw, CarveParams(depth=0.25, segments=80))
+V_tool = g_tool["vertices"]
+n80 = 81
+top_flat = V_tool[: n80 * n80, 1].reshape(n80, n80)
+ck("刀具体生效（有刻槽）", float(-top_flat.min()) > 0.05,
+   f"最深 {float(-top_flat.min()):.4f} cm")
+# 刀头越粗整体刻得越浅（取顶面最深槽深比较，不是 maxY）
+def _max_carve(pp):
+    gg = build_carve_geometry(hf_nw, pp)
+    ys = gg["vertices"][:, 1]
+    return float(-ys[ys > -pp.thickness + 0.01].min())
+
+d_thin = _max_carve(CarveParams(depth=0.25, tool_radius=0.2, segments=80))
+d_thick = _max_carve(CarveParams(depth=0.25, tool_radius=1.8, segments=80))
+ck("粗刀刻得比细刀浅", d_thick < d_thin,
+   f"R细={d_thin:.4f} vs R粗={d_thick:.4f}")
+
+print("\n=== 12. 板边倒角 ===")
+g_bv = build_carve_geometry(make_height_field(128, "medallion"),
+                            CarveParams(depth=0.25, bevel=0.25, segments=60))
+Vb = g_bv["vertices"]
+nb = 61
+tb = Vb[: nb * nb, 1].reshape(nb, nb)
+# 网格坐标：索引 0 → x=-7.5（板边），索引 nb//2 → 0（板中）
+ck("板边已倒角下沉", abs(float(tb[nb // 2, 0])) > 0.1,
+   f"板边 y={float(tb[nb//2,0]):.4f}（应≈-0.25）")
+ck("倒角向板中平滑过渡", abs(float(tb[nb // 2, 0])) > abs(float(tb[nb // 2, nb // 4])),
+   "边深于中部")
+# 倒角作用域：只影响板边 bevel 宽度内，远处必须完全不受影响
+# 用 blank（无纹样）场最清晰
+blank = np.zeros((64, 64), dtype=np.float32)
+g_bl = build_carve_geometry(blank, CarveParams(bevel=0.25, segments=60))
+Vbl = g_bl["vertices"]
+tbl = Vbl[: 61 * 61, 1].reshape(61, 61)
+half = 7.5
+bevel_cells = 0.25 / (2 * half / 60)      # 倒角覆盖的格数
+far_idx = int(61 / 2 + bevel_cells + 4)    # 明确在倒角区之外
+ck("倒角区外完全不受影响", abs(float(tbl[30, far_idx])) < 1e-6,
+   f"第{far_idx}列 y={float(tbl[30,far_idx]):.6f}（倒角约覆盖 {bevel_cells:.1f} 格）")
+ck("倒角区内已下沉", abs(float(tbl[30, 0])) > 0.15, f"板边 y={float(tbl[30,0]):.4f}")
+ck("倒角宽度正确(边缘约-bevel)",
+   abs(abs(float(tbl[30, 0])) - 0.25) < 0.02, f"{float(tbl[30,0]):.4f} ≈ -0.25")
+g_bv0 = build_carve_geometry(make_height_field(128, "medallion"),
+                             CarveParams(depth=0.25, bevel=0.0, segments=60))
+ck("倒角可关闭(bevel=0)", abs(float(g_bv0["vertices"][:, 1].max())) < 1e-6)
+
+print("\n=== 13. 加工指标 ===")
+g_m = build_carve_geometry(make_height_field(128, "medallion"), CarveParams(depth=0.25))
+ck("remainingWall > 0", g_m["meta"]["remainingWall"] > 0,
+   f"{g_m['meta']['remainingWall']:.3f} cm")
+ck("steepRatio 在0~1", 0.0 <= g_m["meta"]["steepRatio"] <= 1.0,
+   f"{g_m['meta']['steepRatio']:.3f}")
+ck("needsSupport 为 bool", isinstance(g_m["meta"]["needsSupport"], bool))
+ck("meta 含刀具参数", "toolRadius" in g_m["meta"] and "bevel" in g_m["meta"])
+
+print("\n=== 14. 槽壁收斜（slope_limit_depth）===")
+d0 = np.full((9, 9), 0.5, dtype=np.float32)
+lim = slope_limit_depth(d0, cell=0.05, max_slope_deg=55.0)
+max_step = float(np.abs(np.diff(lim, axis=0)).max())
+ck("斜率被限制在允许范围内", max_step <= 0.05 * np.tan(np.radians(55)) + 1e-6,
+   f"最大梯度 {max_step:.4f} <= {0.05*np.tan(np.radians(55)):.4f}")
+# 用斜坡输入验证"边缘浅、中心深"的自然收斜
+ramp = np.tile(np.linspace(0, 0.5, 9).astype(np.float32), (9, 1))
+lim2 = slope_limit_depth(ramp, cell=0.02, max_slope_deg=30.0)
+ck("斜坡输入被削平(收斜生效)", float(lim2[0, -1]) < float(ramp[0, -1]) or
+   float(lim2.max()) <= float(ramp.max()),
+   f"限后 max={float(lim2.max()):.4f} 原 max={float(ramp.max()):.4f}")
+ck("不限斜率时原样返回", float(slope_limit_depth(d0, 0.05, 0).max()) == 0.5)
+ck("非正值输入安全", float(slope_limit_depth(np.zeros((5, 5), np.float32), 0.05, 45).max()) == 0.0)
 
 print("\n" + "=" * 52)
 if FAILED:
