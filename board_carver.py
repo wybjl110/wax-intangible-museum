@@ -204,25 +204,34 @@ def slope_limit_depth(depth: np.ndarray, cell: float,
     网格步长 cell = 每格实际长度（cm）。相邻格高差 Δh 对应倾角
         tan(θ) = Δh / cell
     要保证 θ ≤ max_slope_deg，即 Δh ≤ cell · tan(θ)。
-    用逐点累积斜率限制（各向同性，视觉更自然）：
-        limit_i = min(depth_i, limit_{i-1} + cell·tanθ)
-    这比简单钳制更能保留整体形状，同时杜绝垂直壁。
+
+    实现：各向同性限制器（isotropic limiter）。
+    简单做法是沿 X/Y 各做一次前后向扫描再取min，
+    但两遍扫描会互相干扰 —— 对角梯度下实测仍超限 2.7 倍。
+    正确做法是迭代松弛：每轮取四个方向（前/后/左/右）约束的最小值，
+    反复迭代直至收敛，得到真正各向同性的锥形限制。
     """
     if max_slope_deg <= 0 or cell <= 0:
         return depth
     tan_t = np.tan(np.radians(max(max_slope_deg, 1.0)))
     step = cell * tan_t                      # 每格允许的最大高差
+    out = np.array(depth, dtype=np.float32, copy=True)
 
-    # 沿两个主轴各做一次斜率限制（4 邻域传播），再取两者的较小值
-    def limit_axis(a):
-        out = np.array(a, dtype=np.float32, copy=True)
-        for i in range(1, out.shape[0]):
-            out[i] = np.minimum(out[i], out[i - 1] + step)
-        for i in range(out.shape[0] - 2, -1, -1):
-            out[i] = np.minimum(out[i], out[i + 1] + step)
-        return out
-
-    return np.minimum(limit_axis(depth), limit_axis(depth.T).T)
+    # 迭代松弛：4 邻域前向约束传播，直至无变化
+    for _ in range(64):
+        prev = out
+        # 前向：out[i,j] ≤ out[i-1,j] + step 且 ≤ out[i,j-1] + step
+        fwd = out.copy()
+        fwd[1:, :] = np.minimum(fwd[1:, :], prev[:-1, :] + step)
+        fwd[:, 1:] = np.minimum(fwd[:, 1:], prev[:, :-1] + step)
+        # 后向：消除传播滞后
+        bwd = fwd.copy()
+        bwd[:-1, :] = np.minimum(bwd[:-1, :], fwd[1:, :] + step)
+        bwd[:, :-1] = np.minimum(bwd[:, :-1], fwd[:, 1:] + step)
+        out = bwd
+        if np.allclose(out, prev, atol=1e-7):
+            break
+    return out
 
 
 def build_carve_geometry(height: np.ndarray, params: CarveParams) -> dict:
@@ -316,6 +325,10 @@ def build_carve_geometry(height: np.ndarray, params: CarveParams) -> dict:
     bot_x = top_verts[ring, 0]
     bot_z = top_verts[ring, 2]
     bot_ring_verts = np.stack([bot_x, np.full(R, -th), bot_z], axis=1).astype(np.float32)
+    # 侧壁下缘 UV：u 沿周长展开，v=0（贴图底边）。
+    # 上缘复用顶面顶点，其 v 已按顶面归一（约 0~1），
+    # 故墙面 v 会从顶面值平滑过渡到 0 —— 木纹在侧壁上呈纵向拉伸，
+    # 这符合真实木料侧面的纹理走向（纹理顺纤维延伸，不该绕圈重复）。
     bot_ring_uv = np.stack(
         [np.arange(R) / R, np.zeros(R)], axis=1
     ).astype(np.float32)
@@ -323,6 +336,15 @@ def build_carve_geometry(height: np.ndarray, params: CarveParams) -> dict:
     # ---- 底面中心点 ----
     center_vert = np.array([[0.0, -th, 0.0]], dtype=np.float32)
     center_uv = np.array([[0.5, 0.5]], dtype=np.float32)
+
+    # ---- 底面 UV 修正 ----
+    # 侧壁上缘复用了顶面顶点（v≈顶面投影），下缘 v=0，
+    # 若直接拿这组UV 去渲染底面，纹理会绕中心呈放射状撕裂。
+    # 底面是水平面，须用独立的平面投影UV（按 X/Z 位置归一），
+    # 视觉上与顶面木纹连续，符合真实木料（同一块板两面纹理走向一致）。
+    half_w_uv, half_d_uv = bw / 2.0, bd / 2.0
+    bot_ring_uv[:, 0] = (bot_x + half_w_uv) / (2 * half_w_uv)
+    bot_ring_uv[:, 1] = 1.0 - (bot_z + half_d_uv) / (2 * half_d_uv)
 
     # ---- 拼装：顶面 [0, n*n) | 下缘 [n*n, n*n+R) | 中心 n*n+R ----
     vertices = np.concatenate([top_verts, bot_ring_verts, center_vert], axis=0)

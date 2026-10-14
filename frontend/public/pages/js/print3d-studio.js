@@ -937,18 +937,43 @@ import { OrbitControls } from './OrbitControls.module.js';
     },
 
     /** 分解视图：把顶层纹样面抬起来，露出底板 */
+    /**
+     * 分解视图：抬起纹样层，露出底板。
+     *
+     * 关键：阴刻模型的顶面高度全部 ≤ 0（凹槽向下），
+     * 因此不能用 "y > 0" 判断哪些属于纹样层 ——
+     * 那会导致分解视图对阴刻模型完全失效。
+     * 正确做法：按到板面基准（y=0）的接近程度判断，
+     * 凹槽越浅越接近基准面，越深越属于"被刻掉"的部分。
+     */
     _applyExplode() {
       if (!this._mesh) return;
       const g = this._mesh.geometry;
-      const d = g.userData ? g.userData.reliefDepth : 0;
-      const off = this._explode ? d * 0.9 + 2.2 : 0;
+      if (!g || !g.attributes.position) return;
+
+      const ud = g.userData = g.userData || {};
+      // 首次进入时记录基准位置（后端模型每次重建都是新几何，故随几何更换）
+      if (!ud._basePos || ud._basePosLen !== g.attributes.position.count) {
+        ud._basePos = Float32Array.from(g.attributes.position.array);
+        ud._basePosLen = g.attributes.position.count;
+      }
+      const base = ud._basePos;
       const pos = g.attributes.position;
-      const base = g.userData._basePos || (g.userData._basePos = Float32Array.from(pos.array));
+
+      // 槽深阈值：超过此深度算"已刻掉的部分"，分解时不随之抬起
+      const carve = ud.reliefDepth || 0.25;
+      const deepCut = carve * 0.55;
+      const off = this._explode ? carve * 0.9 + 2.2 : 0;
+
       for (let i = 0; i < pos.count; i++) {
-        pos.array[i * 3 + 1] = base[i * 3 + 1] + (base[i * 3 + 1] > 0.01 ? off : 0);
+        const by = base[i * 3 + 1];
+        // 未刻区域（贴近板面基准 y=0）随分解抬起；深槽保持原位
+        pos.array[i * 3 + 1] = (by > -deepCut) ? by + off : by;
       }
       pos.needsUpdate = true;
       g.computeVertexNormals();
+      if (g.boundingBox) g.computeBoundingBox();
+      if (g.boundingSphere) g.computeBoundingSphere();
     },
 
     // ---------- 参数 ----------
@@ -1320,29 +1345,32 @@ import { OrbitControls } from './OrbitControls.module.js';
     /** 用后端返回的 glTF 替换场景中的刻板模型 */
     _applyCarveGeometry(geo, meta) {
       if (!this._group) return;
-      // 释放旧模型
+      // 释放旧模型（贴图由 _baseTex 持有，此处不动，避免误释放当前材质正在用的贴图）
       if (this._mesh) {
         this._group.remove(this._mesh);
         this._mesh.geometry.dispose();
-        if (this._mesh.material.map) this._mesh.material.map.dispose();
-        this._mesh.material.dispose();
+        if (this._mesh.material) this._mesh.material.dispose();
       }
       if (this._base && this._base !== this._mesh) {
         this._group.remove(this._base);
         this._base.geometry.dispose();
-        this._base.material.dispose();
+        if (this._base.material) this._base.material.dispose();
       }
 
-      const wood = WOODS[this._wood] || WOODS.pear;
-      const baseTex = makeWoodTexture(wood);
-      this._baseTex = baseTex;
+      // 让分解视图与线框等依赖 userData 的功能在后端模型上同样可用
+      geo.userData = geo.userData || {};
+      geo.userData.reliefDepth = (meta && meta.maxCarve) || 0.25;
 
+      // 材质由 _applyMaterial 统一创建并按木材缓存贴图
       this._mesh = new THREE.Mesh(geo, null);
       this._mesh.castShadow = true;
       this._mesh.receiveShadow = true;
       this._applyMaterial();
       this._group.add(this._mesh);
       this._base = this._mesh;
+
+      // 若用户处于分解视图，新几何需按当前状态重新展开
+      if (this._explode) this._applyExplode();
 
       this._isDemo = false;
       this._spinManual = false;
@@ -1493,19 +1521,23 @@ import { OrbitControls } from './OrbitControls.module.js';
       if (this._mesh) {
         this._group.remove(this._mesh);
         this._mesh.geometry.dispose();
-        if (this._mesh.material.map) this._mesh.material.map.dispose();
-        this._mesh.material.dispose();
+        if (this._mesh.material) this._mesh.material.dispose();
         this._mesh = null;
       }
       // 一体模型下 _base 与 _mesh 是同一对象，仅在指向不同 Mesh 时才需单独清理
       if (this._base && this._base !== this._mesh) {
         this._group.remove(this._base);
         this._base.geometry.dispose();
-        if (this._base.material.map) this._base.material.map.dispose();
-        this._base.material.dispose();
+        if (this._base.material) this._base.material.dispose();
       }
       this._base = null;
-      this._baseTex = null;
+      // 贴图由 _baseTex 统一持有并按木材缓存，此处一并释放并清空标记，
+      // 避免 material.map.dispose() 与 _baseTex 指向同一对象造成重复释放
+      if (this._baseTex) {
+        this._baseTex.dispose();
+        this._baseTex = null;
+        this._texKey = null;
+      }
       // 未选纹样时展示演示刻板，保持 3D 建模的真实质感
       if (!this._heightData) this._buildDemo();
       else this._showStage(this._view);
@@ -1533,8 +1565,11 @@ import { OrbitControls } from './OrbitControls.module.js';
 
       // 一体模型：底板与阴刻纹样已在几何层面合并
       const wood = WOODS.pear;
-      const baseTex = makeWoodTexture(wood);
-      this._baseTex = baseTex;
+      // 贴图走统一缓存，避免覆盖 _baseTex 时泄漏旧贴图
+      if (this._baseTex) this._baseTex.dispose();
+      this._baseTex = makeWoodTexture(wood);
+      this._texKey = 'pear';
+      const baseTex = this._baseTex;
       this._mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
         map: baseTex, bumpMap: baseTex, bumpScale: wood.bump * 1.5,
         roughness: wood.rough * 0.88, metalness: 0.03,
@@ -1562,21 +1597,20 @@ import { OrbitControls } from './OrbitControls.module.js';
       this._demoSeed = undefined;
       this._spinManual = false;   // 换新模型后恢复默认自转
       // 先移除现有演示模型（注意不要再触发 _buildDemo，这里直接清 _group）
+      // 贴图由 _baseTex 持有并按木材缓存，不能在这里 dispose ——
+      // material.map 与 _baseTex 是同一对象，会造成重复释放
       if (this._mesh) {
         this._group.remove(this._mesh);
         this._mesh.geometry.dispose();
-        if (this._mesh.material.map) this._mesh.material.map.dispose();
-        this._mesh.material.dispose();
+        if (this._mesh.material) this._mesh.material.dispose();
         this._mesh = null;
       }
-      if (this._base) {
+      if (this._base && this._base !== this._mesh) {
         this._group.remove(this._base);
         this._base.geometry.dispose();
-        if (this._base.material.map) this._base.material.map.dispose();
-        this._base.material.dispose();
-        this._base = null;
-        this._baseTex = null;
+        if (this._base.material) this._base.material.dispose();
       }
+      this._base = null;
       this._buildDemo();
     },
 
@@ -1817,17 +1851,17 @@ import { OrbitControls } from './OrbitControls.module.js';
         margin: 0.075                  // 四周留7.5% 未刻边框
       });
 
-      const wood = WOODS[this._wood] || WOODS.pear;
-      const baseTex = makeWoodTexture(wood);
-      this._baseTex = baseTex;
-
       // 单一 Mesh：底板与阴刻纹样已在几何层面合并
+      // 材质与贴图由 _applyMaterial 按木材统一管理，此处不重复创建
       this._mesh = new THREE.Mesh(geo, null);
       this._mesh.castShadow = true;
       this._mesh.receiveShadow = true;
       this._applyMaterial();
       this._group.add(this._mesh);
       this._base = this._mesh;   // 一体模型，_base 指向同一对象（兼容分解视图等逻辑）
+
+      // 若用户处于分解视图，新几何需按当前状态重新展开
+      if (this._explode) this._applyExplode();
 
       // 真实模型建成后：退出演示态，停止自动旋转
       this._isDemo = false;
@@ -1847,7 +1881,29 @@ import { OrbitControls } from './OrbitControls.module.js';
     _applyMaterial() {
       if (!this._mesh) return;
       const wood = WOODS[this._wood] || WOODS.pear;
-      const tex = this._baseTex || (this._baseTex = makeWoodTexture(wood));
+      // 贴图按木材缓存：换木材才重建，切线框/爆炸视图复用同一张，
+      // 避免每次调材质都new 一张 CanvasTexture 造成 GPU 内存泄漏
+      const texKey = this._wood;
+      if (this._texKey !== texKey || !this._baseTex) {
+        if (this._baseTex) this._baseTex.dispose();   // 释放旧贴图
+        this._baseTex = makeWoodTexture(wood);
+        this._texKey = texKey;
+      }
+      const tex = this._baseTex;
+
+      // 复用材质对象，仅改属性，避免反复 new Material 泄漏
+      const mat = this._mesh.material;
+      if (mat && mat.isMeshStandardMaterial) {
+        mat.map = tex;
+        mat.bumpMap = tex;
+        mat.bumpScale = wood.bump * 1.6;
+        mat.roughness = this._wire ? 0.4 : wood.rough * 0.88;
+        mat.metalness = this._wire ? 0.15 : 0.03;
+        mat.color.setHex(this._wire ? 0x9fb8c8 : 0xffffff);
+        mat.wireframe = this._wire;
+        mat.needsUpdate = true;
+        return;
+      }
       this._mesh.material = new THREE.MeshStandardMaterial({
         map: tex,
         bumpMap: tex,
