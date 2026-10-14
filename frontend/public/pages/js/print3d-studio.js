@@ -703,7 +703,55 @@ import { OrbitControls } from './OrbitControls.module.js';
       }
     },
 
-    onHide() { this._visible = false; },
+    /**
+     * 全屏预览：把预览区铺满视口
+     * 不使用原生 Fullscreen API —— 预览区只是页面局部，固定定位方案
+     * 更可控（不会连带全屏整个页面、不会丢工具栏），且 Esc 可退出。
+     */
+    toggleFullscreen() {
+      const box = document.getElementById('print3dPreview');
+      if (!box) return;
+      const on = !box.classList.contains('print3d-fs');
+
+      box.classList.toggle('print3d-fs', on);
+      document.body.style.overflow = on ? 'hidden' : '';
+
+      // 工具栏全屏按钮图标同步
+      const btn = document.getElementById('print3dFsBtn');
+      if (btn) {
+        btn.className = on
+          ? 'px-3 py-2 rounded-lg bg-dye text-white transition'
+          : 'px-3 py-2 rounded-lg bg-gray-100 text-ink hover:bg-gray-200 transition';
+        btn.title = on ? '退出全屏' : '全屏预览';
+        const i = btn.firstElementChild;
+        if (i) i.className = on ? 'fas fa-compress' : 'fas fa-expand';
+      }
+
+      // 画布尺寸变化后需重设渲染尺寸，否则画面拉伸变形
+      // 等一帧让布局完成
+      requestAnimationFrame(() => this.resize());
+
+      // 全屏时支持 Esc 退出（监听器只注册一次）
+      if (on) {
+        if (!this._onEscKey) {
+          this._onEscKey = e => {
+            if (e.key !== 'Escape') return;
+            const b = document.getElementById('print3dPreview');
+            if (b && b.classList.contains('print3d-fs')) this.toggleFullscreen();
+          };
+        }
+        document.addEventListener('keydown', this._onEscKey);
+      } else if (this._onEscKey) {
+        document.removeEventListener('keydown', this._onEscKey);
+      }
+    },
+
+    onHide() {
+      this._visible = false;
+      // 离开页面时自动退出全屏，避免状态残留
+      const box = document.getElementById('print3dPreview');
+      if (box && box.classList.contains('print3d-fs')) this.toggleFullscreen();
+    },
 
     resize() {
       const canvas = document.getElementById('print3dCanvas');
@@ -731,23 +779,32 @@ import { OrbitControls } from './OrbitControls.module.js';
       const empty = document.getElementById('print3dEmpty');
       const bar = document.getElementById('print3dDemoBar');
       const has = !!this._mesh;
-      // 演示态：始终展示 3D canvas 与提示条，不受视图切换影响
       const demo = !!this._isDemo;
 
-      cv.classList.toggle('hidden', !(has && (which !== 'src' || demo)));
-      img.classList.toggle('hidden', !(has && which === 'src' && !demo));
+      // 演示态没有原始纹样图，「原图对照」无从谈起 —— 回退到 3D 视图
+      const stage = (demo && which === 'src') ? '3d' : which;
+
+      cv.classList.toggle('hidden', !(has && stage !== 'src'));
+      img.classList.toggle('hidden', !(has && stage === 'src'));
       empty.classList.toggle('hidden', has);
       if (bar) bar.classList.toggle('hidden', !demo);
 
-      if (has && which === 'src' && this._sourceURL && !demo) img.src = this._sourceURL;
-      if (has && (which !== 'src' || demo)) this.resize();
+      if (has && stage === 'src' && this._sourceURL) img.src = this._sourceURL;
+      if (has && stage !== 'src') this.resize();
 
       ['3d', 'top', 'src'].forEach(v => {
         const b = document.getElementById('print3dTab' + v[0].toUpperCase() + v.slice(1));
         if (!b) return;
-        const on = v === which;
+        const on = v === stage;
         b.className = 'px-4 py-2 rounded-lg text-sm font-medium transition ' +
           (on ? 'bg-dye text-white' : 'bg-gray-100 text-ink hover:bg-gray-200');
+        // 「原图对照」在演示态不可用 → 明确置灰并提示，而非点了没反应
+        if (v === 'src' && demo) {
+          b.className += ' opacity-45 cursor-not-allowed';
+          b.title = '请先选择纹样，即可与原图对照';
+        } else if (v !== 'src' || !demo) {
+          b.title = '';
+        }
       });
     },
 
@@ -761,31 +818,41 @@ import { OrbitControls } from './OrbitControls.module.js';
      * 这样 OrbitControls 的绑定关系始终有效，无需重建。
      */
     setView(v) {
-      this._view = v;
-      this._showStage(v);
+      // 演示态无原始纹样图，"原图对照" 回退到 3D，避免点了没反应
+      const target = (this._isDemo && v === 'src') ? '3d' : v;
+      this._view = target;
+      this._showStage(target);
       if (!this._camera) return;
 
       const S = this._size;
-      if (v === 'top') {
+      if (target === 'top') {
         // 近乎垂直俯视（留极小偏移避免 up 向量退化）
         this._camera.position.set(0, S * 2.6, 0.001);
         if (this._controls) {
           this._controls.enableRotate = false;   // 锁定为俯视，避免误拖
           this._controls.target.set(0, 0, 0);
-          this._controls.autoRotate = false;
+          this._controls.autoRotate = false;    // 俯视不转，否则看不清刻纹
           this._controls.update();
         }
         // 掠射光：让凹槽侧壁产生明暗对比，雕刻深度立刻可读
         this._applyRakingLight(true);
-      } else if (v === '3d') {
+      } else if (target === '3d') {
         this._applyRakingLight(false);
-        this._camera.position.set(0, S * 1.45, S * 1.6);
+        // 演示态用更贴近的斜俯视角度，突出立体感；有真实纹样时拉远看整体
+        if (this._isDemo) {
+          this._camera.position.set(S * 1.15, S * 1.25, S * 1.55);
+        } else {
+          this._camera.position.set(0, S * 1.45, S * 1.6);
+        }
         if (this._controls) {
           this._controls.enableRotate = true;
           this._controls.target.set(0, 0, 0);
+          // 演示态默认自转（除非用户已手动干预）
+          this._controls.autoRotate = this._isDemo ? !this._spinManual : this._spin;
           this._controls.update();
         }
       }
+      // 原图对照由 _showStage 处理
     },
 
     /** 切换雕刻检视用的掠射光（近乎水平照射，凸显凹槽） */
@@ -812,13 +879,6 @@ import { OrbitControls } from './OrbitControls.module.js';
 
     resetCamera() {
       if (!this._camera) return;
-      this._applyRakingLight(false);
-      this._camera.position.set(0, this._size * 1.45, this._size * 1.6);
-      if (this._controls) {
-        this._controls.enableRotate = true;
-        this._controls.target.set(0, 0, 0);
-        this._controls.update();
-      }
       this.setView('3d');
     },
 
@@ -1040,25 +1100,14 @@ import { OrbitControls } from './OrbitControls.module.js';
       this._group.add(this._mesh);
       this._base = this._mesh;
 
-      // 演示态：自动旋转 + 略微俯视的取景，突出立体感
+      // 演示态：自动旋转营造"模型在转"的建模感
       if (this._controls) {
-        this._controls.autoRotate = true;
         this._controls.autoRotateSpeed = 1.1;
         this._controls.target.set(0, 0, 0);
       }
-      this._camera.position.set(this._size * 1.15, this._size * 1.25, this._size * 1.55);
-
-      // 演示标记：展示 canvas 与底部提示条，隐藏空状态占位
-      const cv = document.getElementById('print3dCanvas');
-      const img = document.getElementById('print3dSourceImg');
-      const empty = document.getElementById('print3dEmpty');
-      const bar = document.getElementById('print3dDemoBar');
-      if (cv) cv.classList.remove('hidden');
-      if (img) img.classList.add('hidden');
-      if (empty) empty.classList.add('hidden');
-      if (bar) bar.classList.remove('hidden');
+      // 取景与视图状态统一交给 setView，保证按钮高亮与实际画面一致
       this._isDemo = true;
-      this.resize();
+      this.setView(this._view || '3d');
     },
 
     /** 换一版：重新随机生成演示纹样并重建模型 */
@@ -1339,15 +1388,12 @@ import { OrbitControls } from './OrbitControls.module.js';
       this._isDemo = false;
       this._spinManual = false;
 
-      // 相机取景
-      this._camera.position.set(0, this._size * 1.7, this._size * 1.75);
+      // 相机取景：交给 setView 统一处理，避免覆盖用户当前选择的视图
       if (this._controls) {
-        this._controls.autoRotate = this._spin;   // 跟随用户「旋转」开关
-        this._controls.target.set(0, 0, 0);
         this._controls.minDistance = this._size * 0.5;
         this._controls.maxDistance = this._size * 6;
-        this._controls.update();
       }
+      this.setView(this._view || '3d');
 
       this._showStage(this._view);
       this.updateSpec();
