@@ -41,13 +41,43 @@ TOLERANCE_PX = [0.8, 1.4, 2.1, 3.2, 4.8]
 
 
 def validate_params(p: "CarveParams") -> tuple[bool, list[str]]:
-    """制造可行性校验。
+    """制造可行性 + 安全边界校验。
 
     返回 (是否合法, 问题列表)。不合法时调用方应拒绝建模型 ——
-    宁可报错，也不能给出一个"看起来对但刻不出/切不断"的模型。
+    宁可报错，也不能给出一个"看起来对但刻不出/切不断"的模型，
+    同时也防止恶意/误传的超大参数把服务拖垮。
     """
     issues = []
-    # 1. 刻纹深度不得吃穿板面
+
+    # ---- 数值合法性（NaN / Inf 会静默污染整片几何）----
+    for name, v in (("成品宽", p.board_w), ("成品长", p.board_d),
+                    ("板厚", p.thickness), ("刻纹深度", p.depth),
+                    ("留边", p.margin), ("刀头半径", p.tool_radius),
+                    ("倒角", p.bevel)):
+        if not np.isfinite(v):
+            issues.append(f"{name}数值非法（NaN/Inf）")
+    if issues:
+        return False, issues
+
+    # ---- 硬边界（防止超大参数耗尽 CPU/内存）----
+    if not (3.0 <= p.board_w <= 60.0 and 3.0 <= p.board_d <= 60.0):
+        issues.append(f"成品尺寸须在 3~60cm 之间（当前 {p.board_w:.1f}×{p.board_d:.1f}cm）")
+    if not (0.2 <= p.thickness <= 10.0):
+        issues.append(f"板厚须在 2~100mm 之间（当前 {p.thickness*10:.1f}mm）")
+    if not (40 <= p.segments <= 260):
+        issues.append(f"网格分段须在 40~260 之间（当前 {p.segments}，"
+                      f"过高会生成数十万面拖慢服务）")
+    if not (0.03 <= p.margin <= 0.45):
+        issues.append(f"留边比例须在 3%~45% 之间（当前 {p.margin:.1%}）")
+    if not (0.0 <= p.tool_radius <= 5.0):
+        issues.append(f"刀头半径须在 0~50mm 之间（当前 {p.tool_radius*10:.1f}mm）")
+    if not (0.0 <= p.bevel <= 2.0):
+        issues.append(f"板边倒角须在 0~20mm 之间（当前 {p.bevel*10:.1f}mm）")
+    if not (1 <= p.layers <= 5):
+        issues.append(f"刻纹层次须在 1~5 之间（当前 {p.layers}）")
+
+    # ---- 制造可行性 ----
+    # 刻纹深度不得吃穿板面
     max_depth = p.thickness * MIN_WALL_RATIO
     if p.depth > max_depth:
         issues.append(
@@ -55,16 +85,12 @@ def validate_params(p: "CarveParams") -> tuple[bool, list[str]]:
             f"{max_depth * 10:.1f}mm（板厚 {p.thickness * 10:.1f}mm × {MIN_WALL_RATIO:.0%}），"
             f"刻穿后底面将破损"
         )
-    # 2. 刀具半径与槽宽须匹配，否则槽窄于刀头无法成形
-    min_slot = p.tool_radius * 0.6
-    if min_slot >= p.board_w * 0.5:
-        issues.append(f"刀头半径 {p.tool_radius}cm 对 {p.board_w * 10:.0f}cm 板面过大")
-    # 3. 留边宽度
-    if p.margin < 0.03:
-        issues.append(f"留边 {p.margin:.1%} 过窄，板体易在边缘崩裂（建议 ≥ 3%）")
-    # 4. 分段数下限，否则轮廓失真
-    if p.segments < 40:
-        issues.append(f"网格分段 {p.segments} 过低，纹样细节将失真（建议 ≥ 40）")
+    # 刀具半径与板面须匹配
+    if p.tool_radius >= p.board_w * 0.5:
+        issues.append(f"刀头半径 {p.tool_radius*10:.1f}mm 对 {p.board_w*10:.0f}mm 板面过大")
+    # 倒角不得吃掉整个板面
+    if p.bevel >= p.board_w * 0.4:
+        issues.append(f"板边倒角 {p.bevel*10:.1f}mm 相对{p.board_w*10:.0f}mm 板面过宽")
     return (len(issues) == 0, issues)
 
 
@@ -226,8 +252,10 @@ def build_carve_geometry(height: np.ndarray, params: CarveParams) -> dict:
     hv = hs[::-1, :]
 
     # 边缘衰减：距板边越近凹陷越浅，边界回到 y=0 与侧壁无缝衔接
-    ex = np.minimum(gu, 1.0 - gu) / margin
-    ez = np.minimum(gv, 1.0 - gv) / margin
+    # margin 必须为正（validate_params 已拦截），此处再兜底防止除零产生 NaN
+    m_safe = margin if margin > 1e-6 else 1e-6
+    ex = np.minimum(gu, 1.0 - gu) / m_safe
+    ez = np.minimum(gv, 1.0 - gv) / m_safe
     edge = np.clip(np.minimum(ex, ez), 0.0, 1.0)
     falloff = edge * edge * (3.0 - 2.0 * edge)   # smoothstep，一阶导为 0
 

@@ -2278,8 +2278,27 @@
                             <button onclick="print3d.setView('3d')" id="print3dTab3d" class="px-4 py-2 rounded-lg text-sm font-medium bg-dye text-white transition">3D 实体</button>
                             <button onclick="print3d.setView('top')" id="print3dTabTop" class="px-4 py-2 rounded-lg text-sm font-medium bg-gray-100 text-ink hover:bg-gray-200 transition">俯视刻纹</button>
                             <button onclick="print3d.setView('src')" id="print3dTabSrc" class="px-4 py-2 rounded-lg text-sm font-medium bg-gray-100 text-ink hover:bg-gray-200 transition">原图对照</button>
+                            <button onclick="print3d.undo()" id="print3dUndoBtn" title="撤回上一步" disabled
+                                    class="px-3 py-2 rounded-lg bg-gray-100 text-ink-light hover:bg-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed">
+                                <i class="fas fa-undo-alt"></i>
+                            </button>
+                            <button onclick="print3d.redo()" id="print3dRedoBtn" title="重做" disabled
+                                    class="px-3 py-2 rounded-lg bg-gray-100 text-ink-light hover:bg-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed">
+                                <i class="fas fa-redo-alt"></i>
+                            </button>
                             <button onclick="print3d.resetCamera()" title="重置视角" class="ml-auto px-3 py-2 rounded-lg bg-gray-100 text-ink hover:bg-gray-200 transition"><i class="fas fa-rotate"></i></button>
                             <button onclick="print3d.toggleFullscreen()" id="print3dFsBtn" title="全屏预览" class="px-3 py-2 rounded-lg bg-gray-100 text-ink hover:bg-gray-200 transition"><i class="fas fa-expand"></i></button>
+                        </div>
+
+                        <!-- 刻刀选择：不喜欢当前效果可换一把刀重刻 -->
+                        <div class="mb-4">
+                            <div class="flex items-center justify-between mb-1.5">
+                                <span class="text-xs text-ink-light">刻刀</span>
+                                <span id="print3dPresetHint" class="text-[11px] text-ink-light"></span>
+                            </div>
+                            <div id="print3dPresetRow" class="flex flex-wrap gap-1.5"></div>
+                            <p class="text-[11px] text-ink-light mt-1">
+                                换刀会保留纹样与当前参数，只改变刀法特性</p>
                         </div>
 
                         <div id="print3dPreview" class="relative aspect-square rounded-2xl bg-gradient-to-br from-dye/10 to-dye/20 overflow-hidden mb-4">

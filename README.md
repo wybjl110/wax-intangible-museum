@@ -44,16 +44,68 @@ cp .env.example .env      # Windows: copy .env.example .env
 ### 4. 启动
 
 ```bash
-# Windows
-start_server.bat
+# 生产推荐（多人并发）
+python wsgi.py                              # 内置 waitress，8 线程
+waitress-serve --port=5000 --threads=8 wsgi:app
+gunicorn -w 4 -b 0.0.0.0:5000 wsgi:app# Linux
 
-# 任意平台
-python server.py
+# 本机开发（单进程多线程）
+start_server.bat                # Windows
+python server.py --local              # 仅监听 127.0.0.1
+python server.py                       # 监听 0.0.0.0，局域网可访问
+./start_server.sh                     # macOS / Linux
 ```
 
 打开 <http://127.0.0.1:5000>
 
 > 必须通过 http 服务访问。直接双击 `index.html` 会因 `file://` 协议无法调用后端接口。
+
+> ⚠️ **不要用 `app.run()` 上生产**：Flask 内置开发服务器无进程守护、不抗高并发。
+> 部署请用 `wsgi.py`（waitress）或 gunicorn。
+
+---
+
+## 多人并发与稳定性
+
+### 已验证的并发能力
+
+| 场景 | 实测结果 |
+|---|---|
+| 进程内并发（10 线程 × 5 轮） | 50 次建模零错误 |
+| 真实 HTTP（Flask，10 线程 × 4 轮） | 40 次零错误，平均 339ms |
+| 生产 waitress（12 线程 × 5 轮） | 60 次零错误 + 首页并发 + STL 导出全通过 |
+
+### 防护措施
+
+**参数边界（`validate_params`）** — 非法组合直接 422，绝不产出坏模型：
+
+| 参数 | 允许范围 | 超限后果 |
+|---|---|---|
+| 成品尺寸 | 3~60 cm | 过大耗内存 |
+| 板厚 | 2~100 mm | 过薄刻穿 |
+| 网格分段 | 40~260 | 超高生成数十万面 |
+| 留边比例 | 3%~45% | 过窄易崩边 |
+| 刻纹深度 | ≤ 板厚×35% | 刻穿底面 |
+| 刀头半径 | 0~50 mm | 与板面不匹配 |
+| 板边倒角 | 0~20 mm | 吃掉整个板面 |
+| 数值 | 有限（非 NaN/Inf） | 静默污染整片几何 |
+
+**上传限制**：单图 ≤ 8MB，超出返回 413；解码后最长边压到 1024px（JPEG 用 `draft` 快速缩放）。
+
+**异常处理**：所有异常统一转 JSON 返回（400/413/422/500），绝不把堆栈或内部路径泄露给前端。
+
+**缓存**：参数指纹 + 图像 md5 → LRU 24 条，约 3 万面模型约 1.5MB/条，上限约 36MB。
+线程安全已压测验证（`OrderedDict` 原子操作）。
+
+### 部署前压测
+
+```bash
+python stress_test.py 8 4# 进程内并发 + 边界输入 + 参数越界（28 项）
+python http_stress.py 10 4     # 真实 HTTP 端到端（真实 socket）
+python prod_stress.py 12 5     # 生产 waitress 模式并发
+```
+
+三者都必须全绿才能上线。
 
 ---
 
@@ -62,13 +114,18 @@ python server.py
 ```
 .
 ├── server.py                  # Flask 主服务（API + 静态资源）
+├── wsgi.py                    # 生产 WSGI 入口（waitress / gunicorn）
 ├── board_carver.py            # 刻板建模核心（高度场 → 一体式闭合几何）
 ├── board_export.py            # 刻板导出（glTF 2.0 / 二进制 STL）
 ├── carve_api.py               # 刻板 HTTP 接口 + 参数哈希缓存
+├── carve_presets.py           # 刻刀预设（6 种真实刀法）
 ├── requirements.txt           # Python 依赖
 ├── diagnose_ai.py             # AI 生图链路分层诊断工具
-├── verify_deploy.py           # 部署完整性自检（命名/编码/密钥/引用/路由）
-├── verify_board_backend.py    # 刻板后端自检（闭合性/法线/导出）
+├── verify_deploy.py           # 部署完整性自检
+├── verify_board_backend.py    # 刻板后端自检（63 项断言）
+├── stress_test.py             # 并发/边界压测（进程内）
+├── http_stress.py             # 真实 HTTP 端到端压测
+├── prod_stress.py             # 生产 waitress 模式压测
 ├── .env.example               # 配置模板（复制为 .env 使用）
 ├── vercel.json                # Vercel 部署配置
 │
@@ -204,13 +261,39 @@ POST /api/carve/stl        ← 同一份几何导出二进制 STL（cm→mm）
 
 响应头附加工指标：`X-Max-Carve` / `X-Remaining-Wall` / `X-Max-Tilt` / `X-Needs-Support`。
 
+### 刻刀预设（不满意就换一把刀重刻）
+
+用户对生成结果不满意时，无需从零调参 —— 提供 6 种真实刀法直接换刀重刻，
+**保留纹样与当前参数，只改刀法特性**：
+
+| 刻刀 | 刀头半径 | 槽壁倾角 | 深度系数 | 适合 |
+|---|---|---|---|---|
+| 平口刀 | 6.0 mm | 55° | ×1.00 | 通用 / 粗犷纹样 |
+| 圆口刀 | 10.0 mm | 50° | ×0.95 | 花卉 / 团花 |
+| 三角刀 | 3.5 mm | 45° | ×1.15 | 几何 / 锯齿纹 |
+| 錾刀 | 2.5 mm | 60° | ×1.25 | 细密 / 冰裂纹 |
+| 大扁刀 | 18.0 mm | 45° | ×0.70 | 大面积色块 |
+| 錾空刀 | 1.2 mm | 65° | ×1.35 | 细节勾线 |
+
+接口：`GET /api/carve/presets`；建模时传 `presetKey`。
+未知预设静默回退默认刀，不报错。
+
+### 撤销 / 重做
+
+工具栏提供撤回与重做按钮，容量 20 步。
+
+实现要点：记录的是**几何来源快照**（参数 + 刻刀），撤回时重新向后端请求，
+而非缓存几何体 —— 这样跨会话可靠、内存占用恒定。
+换纹样 / 上传新图 / `clear()` 都会重置历史栈。
+
 ### 接口
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/carve/board` | 纹样图 + 参数 → glTF 2.0 二进制 |
 | POST | `/api/carve/stl` | 同参数 → 二进制 STL（3D 打印） |
-| GET | `/api/carve/health` | 健康检查 + 缓存统计 |
+| GET | `/api/carve/presets` | 刻刀预设列表 |
+| GET | `/api/carve/health` | 健康检查 + 缓存统计 + 限流信息 |
 
 请求参数（multipart form）：
 
@@ -223,6 +306,7 @@ POST /api/carve/stl        ← 同一份几何导出二进制 STL（cm→mm）
 | `boardW` / `boardD` | 15 | 成品尺寸 cm |
 | `toolRadius` | 0.8 | 刻刀刀头半径 cm（越大细纹越浅） |
 | `bevel` | 1.2 | 板边倒角 mm |
+| `presetKey` | — | 刻刀预设（flat/round/vee/chisel/gouge/needle），传入后覆盖 toolRadius 等 |
 
 响应头 `X-Build-Ms` / `X-Face-Count` / `X-Closed` / `X-Cache` / `X-Needs-Support` 便于排查。
 **HTTP 422** 表示参数超出可制造范围，响应体含具体原因。

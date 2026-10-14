@@ -2,12 +2,15 @@
 Flask==2.3.3
 flask-cors==4.0.0
 
+# 生产 WSGI 服务器（多人并发必需，跨平台；Linux 亦可用 gunicorn）
+waitress>=3.0
+
 # AI 能力（方舟豆包生图 / 文本、DeepSeek 文本）
 openai>=1.30.0
-requests==2.31.0
+requests>=2.31.0
 
 # 配置
-python-dotenv==1.0.1
+python-dotenv>=1.0.1
 
 # ---- 3D 刻板建模（board_carver.py / board_export.py）----
 # numpy：高度场向量重采样、网格生成、法线计算

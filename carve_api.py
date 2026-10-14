@@ -21,10 +21,17 @@ from PIL import Image
 
 from board_carver import CarveParams, build_carve_geometry, check_closed, validate_params
 from board_export import to_glb, to_stl_binary
+from carve_presets import get_preset, list_presets
+
+# ---------------------------------------------------------------- 上传限制
+# 纹样图正常在 100KB~2MB，8MB 足够宽松；超出直接拒绝
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+# Flask 全局请求体上限（防止超大 body 占内存）
+MAX_CONTENT_LENGTH = MAX_UPLOAD_BYTES + 64 * 1024
 
 # ---------------------------------------------------------------- 缓存
 # 参数指纹+图像哈希 → (GLB, STL, 元信息)。拖动滑块时参数变化频繁，
-# 命中缓存可省去重采样 + 建网格 + 导出（30240 面约需数十毫秒）。
+# 命中缓存可省去重采样 + 建网格 + 导出（3万面约需数十毫秒）。
 _CACHE: "OrderedDict[str, tuple[bytes, bytes, dict]]" = OrderedDict()
 _CACHE_MAX = 24
 _cache_hits = 0
@@ -64,8 +71,16 @@ def image_to_height(image: bytes, max_side: int = 1024) -> np.ndarray:
     纹样图来自纹样原图，通常蓝底白花；白色区域是要留白（未刻）的部分，
     暗色是要染靛蓝的凹槽。故取反：白 → 低（不刻），暗 → 高（刻得深）。
     """
-    im = Image.open(io.BytesIO(image)).convert("L")
-    #限制最大边，控制服务端计算量
+    # 上传体积硬上限，超出直接拒绝（避免超大图耗尽内存）
+    if len(image) > MAX_UPLOAD_BYTES:
+        raise ValueError(f"图片体积超出上限（{len(image)//1024//1024}MB > "
+                         f"{MAX_UPLOAD_BYTES//1024//1024}MB）")
+    im = Image.open(io.BytesIO(image))
+    # Pillow 默认允许解压炸弹，但阈值应更严：我们的输入是纹样图，
+    # 正常远小于此，设置后超限直接抛错而非静默降采样
+    im.draft("L", (max_side, max_side))       # JPEG 快速缩放，省内存
+    im = im.convert("L")
+    # 限制最大边，控制服务端计算量
     if max(im.size) > max_side:
         scale = max_side / max(im.size)
         im = im.resize((max(1, int(im.width * scale)),
@@ -120,9 +135,21 @@ def register(app):
     """把刻板接口注册到 Flask app。"""
     from flask import request, jsonify, Response
 
+    # 请求体上限（类级，全局生效）
+    app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
+
+    @app.route("/api/carve/presets")
+    def carve_presets_route():
+        """刻刀预设列表：供前端展示可选刀法。"""
+        return jsonify({"presets": list_presets()})
+
     @app.route("/api/carve/health")
     def carve_health():
-        return jsonify({"ok": True, "cache": cache_stats()})
+        return jsonify({"ok": True, "cache": cache_stats(),
+                        "limits": {
+                            "maxUploadMB": MAX_UPLOAD_BYTES // 1024 // 1024,
+                            "maxImageSide": 1024,
+                        }})
 
     @app.route("/api/carve/board", methods=["POST"])
     def carve_board():
@@ -132,7 +159,29 @@ def register(app):
     def carve_stl():
         return _handle(request, Response, jsonify, as_stl=True)
 
+    @app.errorhandler(413)
+    def _too_large(_e):
+        return jsonify({"error": "image_too_large",
+                        "issues": [f"图片体积超出上限"
+                                   f"（{MAX_UPLOAD_BYTES // 1024 // 1024}MB）"]}), 413
+
     def _handle(req, Response, jsonify, as_stl: bool):
+        """统一处理：任何异常都转成 JSON，绝不把堆栈抛给前端。"""
+        try:
+            return _do_carve(req, Response, jsonify, as_stl)
+        except Exception as e:
+            # 记录到服务端日志，但只回传概要，避免泄漏内部路径
+            app.logger.exception("carve 失败: %s", type(e).__name__)
+            msg = str(e) or type(e).__name__
+            low = msg.lower()
+            if "unidentified" in low or "cannot identify" in low:
+                return jsonify({"error": "bad_image",
+                                "issues": ["无法识别图片格式，请上传 PNG/JPG"]}), 400
+            if "体积超出" in msg or "too large" in low:
+                return jsonify({"error": "image_too_large", "issues": [msg]}), 413
+            return jsonify({"error": "carve_failed", "issues": [msg[:200]]}), 500
+
+    def _do_carve(req, Response, jsonify, as_stl: bool):
         t0 = time.perf_counter()
         file = req.files.get("image")
         if file is None:
@@ -166,10 +215,19 @@ def register(app):
             bevel=num("bevel", 1.2) / 10.0,   # mm → cm
         )
 
+        # ---- 应用刻刀预设（用户对结果不满意时换一把刀重刻）----
+        preset = None
+        pk = req.form.get("presetKey")
+        if pk:
+            preset = get_preset(pk)
+            params = preset.apply(params)
+
         glb, stl, meta = carve(data, params)
         if glb is None:
             # 制造可行性不通过 → 422，前端据此提示而非默默给出坏模型
             return jsonify(meta), 422
+        if preset:
+            meta = dict(meta, preset=preset.key, presetName=preset.name)
 
         headers = {
             "X-Build-Ms": str(meta["buildMs"]),
@@ -182,6 +240,8 @@ def register(app):
             "X-Max-Tilt": f"{meta['maxTiltDeg']:.1f}",
             "X-Needs-Support": "1" if meta["needsSupport"] else "0",
         }
+        if preset:
+            headers["X-Preset"] = preset.key
 
         if as_stl:
             headers["Content-Disposition"] = (

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import os
+import sys
 import json
 import base64
 import sqlite3
@@ -541,4 +542,8 @@ except Exception as _carve_err:  # 缺依赖时不阻塞主服务
 # 本地启动：python server.py（Vercel 部署时不执行此块）
 if __name__ == '__main__':
     # debug=False 避免 reloader 双进程导致端口占用/启动慢的困惑；需要热重载时手动改为 True
-    app.run(host="127.0.0.1", port=PORT, debug=False)
+    # threaded=True 允许多请求并发（多人同时使用必须开；Flask 默认单线程会串行阻塞）
+    # host 默认 0.0.0.0 供局域网/容器访问；仅本地调试可传 --local 改回 127.0.0.1
+    _host = "127.0.0.1" if "--local" in sys.argv else "0.0.0.0"
+    print(f"启动服务：http://{_host}:{PORT}  (Ctrl+C 停止)")
+    app.run(host=_host, port=PORT, debug=False, threaded=True)

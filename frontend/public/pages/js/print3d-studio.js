@@ -608,6 +608,11 @@ import { OrbitControls } from './OrbitControls.module.js';
     _demoSeed: undefined,          // 演示纹样随机种子（每次"换一版"重新随机）
     _isDemo: false,               // 当前是否处于演示模型态（未选真实纹样）
     _spinManual: false,           // 演示态下用户是否已手动干预旋转
+    _presets: null,               // 刻刀预设列表
+    _presetKey: 'flat',           // 当前刻刀
+    _history: [],                 // 几何来源历史栈
+    _histIdx: -1,                 // 当前历史指针
+    _HIST_MAX: 20,                // 历史栈容量
     _heightData: null, _pattern: null, _sourceURL: '',
 
     /** 初始化渲染器（懒加载，只在首次进入刻板页时创建） */
@@ -711,6 +716,8 @@ import { OrbitControls } from './OrbitControls.module.js';
     /** 进入页面时调用 */
     onShow() {
       this._visible = true;
+      if (!this._presets) this.loadPresets();
+      this._syncHistoryBtns();
       if (!this._ready) {
         const ok = this.init();
         if (!ok) return;
@@ -989,6 +996,9 @@ import { OrbitControls } from './OrbitControls.module.js';
         || key === 'toolRadius' || key === 'bevel') {
         this._scheduleRemote();
         this.updateSpec();
+        // 防抖结束后再压栈（连续拖动只记录最终状态）
+        clearTimeout(this._histTimer);
+        this._histTimer = setTimeout(() => this._pushHistory(), 420);
         return;
       }
       this.updateSpec();
@@ -1061,6 +1071,142 @@ import { OrbitControls } from './OrbitControls.module.js';
       if (stat) stat.textContent = faces ? Math.round(faces).toLocaleString() + ' 三角面' : '';
     },
 
+    // ---------- 刻刀预设 ----------
+
+    /**
+     * 拉取后端刻刀预设列表并渲染成按钮组
+     * 后端不可用时用本地兜底列表，保证功能可用
+     */
+    async loadPresets() {
+      let list = null;
+      try {
+        const r = await fetch('/api/carve/presets');
+        if (r.ok) list = (await r.json()).presets;
+      } catch (e) {
+        console.warn('[刻板] 预设接口不可用，使用内置列表');
+      }
+      if (!list || !list.length) {
+        list = [
+          { key: 'flat', name: '平口刀', detailHint: '通用', desc: '' },
+          { key: 'round', name: '圆口刀', detailHint: '花卉', desc: '' },
+          { key: 'vee', name: '三角刀', detailHint: '几何', desc: '' },
+          { key: 'chisel', name: '錾刀', detailHint: '细密', desc: '' },
+        ];
+      }
+      this._presets = list;
+      this._renderPresets();
+    },
+
+    _renderPresets() {
+      const row = document.getElementById('print3dPresetRow');
+      if (!row || !this._presets) return;
+      row.innerHTML = this._presets.map(p => {
+        const on = (this._presetKey || 'flat') === p.key;
+        return `<button onclick="print3d.applyPreset('${p.key}')" title="${(p.desc || '').replace(/"/g, '&quot;')}"
+          class="px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${on ? 'bg-dye text-white' : 'bg-gray-100 text-ink hover:bg-gray-200'}">
+          ${p.name}</button>`;
+      }).join('');
+      const cur = this._presets.find(p => p.key === (this._presetKey || 'flat'));
+      const hint = document.getElementById('print3dPresetHint');
+      if (hint && cur) hint.textContent = cur.detailHint || '';
+    },
+
+    /** 换一把刻刀重刻（保留纹样与用户当前参数，只改刀法特性） */
+    applyPreset(key) {
+      if (this._presetKey === key) return;
+      this._presetKey = key;
+      this._renderPresets();
+      if (this._sourceURL && !this._isDemo) {
+        this._rebuildRemote();
+        // 建模完成后再压栈，确保快照与实际渲染的模型一致
+        clearTimeout(this._histTimer);
+        this._histTimer = setTimeout(() => this._pushHistory(), 320);
+      } else {
+        this.toast('请先选择纹样，再换刻刀重刻');
+      }
+    },
+
+    // ---------- 撤销 / 重做 ----------
+    // 记录"几何来源"而非参数：换刀/换纹样/改参数都会产生一条记录，
+    // 撤回时重新用历史参数请求后端重建（比缓存几何轻量，且跨会话可靠）
+
+    /** 压入一条历史（仅在有真实纹样时记录，演示态不入栈） */
+    _pushHistory() {
+      if (!this._sourceURL || this._isDemo) return;
+      const snap = {
+        depth: this._depth,
+        layers: this._layers,
+        tolerance: this._tolerance,
+        wood: this._wood,
+        size: this._size,
+        toolRadius: this._toolRadius,
+        bevel: this._bevel,
+        presetKey: this._presetKey || 'flat'
+      };
+      const cur = this._history[this._histIdx];
+      if (cur && JSON.stringify(cur) === JSON.stringify(snap)) return;  // 状态未变不记录
+      // 截断 redo 分支
+      this._history = this._history.slice(0, this._histIdx + 1);
+      this._history.push(snap);
+      // 深度 0.3 触发新提交（此时_histIdx 指向最后一帧）
+      if (this._history.length > this._HIST_MAX) {
+        this._history.splice(0, this._history.length - this._HIST_MAX);
+      }
+      this._histIdx = this._history.length - 1;
+      this._syncHistoryBtns();
+    },
+
+    _syncHistoryBtns() {
+      const u = document.getElementById('print3dUndoBtn');
+      const r = document.getElementById('print3dRedoBtn');
+      if (u) u.disabled = this._histIdx <= 0;
+      if (r) r.disabled = this._histIdx >= this._history.length - 1;
+    },
+
+    undo() {
+      if (this._histIdx <= 0) { this.toast('没有可撤回的操作'); return; }
+      this._histIdx--;
+      this._restoreHistory();
+    },
+
+    redo() {
+      if (this._histIdx >= this._history.length - 1) { this.toast('没有可重做的操作'); return; }
+      this._histIdx++;
+      this._restoreHistory();
+    },
+
+    async _restoreHistory() {
+      const s = this._history[this._histIdx];
+      if (!s) return;
+      this._depth = s.depth; this._layers = s.layers;
+      this._tolerance = s.tolerance; this._wood = s.wood;
+      this._size = s.size; this._toolRadius = s.toolRadius;
+      this._bevel = s.bevel; this._presetKey = s.presetKey;
+      this._syncParamLabels();
+      this._renderPresets();
+      this._syncHistoryBtns();
+      if (this._sourceURL) {
+        this._rebuildRemote();
+        this.toast(this._histIdx === 0 ? '已撤回至初始状态' : '已撤回');
+      }
+    },
+
+    /** 把当前参数回填到界面控件（撤回后调用） */
+    _syncParamLabels() {
+      const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+      set('print3dDepthVal', this._depth.toFixed(1) + ' mm');
+      set('print3dLayerVal', this._layers + ' 层');
+      set('print3dTolVal', (TOLERANCE_LABEL && TOLERANCE_LABEL[this._tolerance]) || '标准');
+      set('print3dToolVal', 'φ' + (this._toolRadius != null ? this._toolRadius.toFixed(1) : '0.8') + ' mm');
+      set('print3dBevelVal', (this._bevel != null ? this._bevel.toFixed(1) : '1.2') + ' mm');
+      // 同步 range 控件位置
+      const bind = (id, v) => { const e = document.getElementById(id); if (e && v != null) e.value = v; };
+      bind('print3dDepth', this._depth);
+      bind('print3dLayer', this._layers);
+      bind('print3dTool', this._toolRadius != null ? this._toolRadius : 0.8);
+      bind('print3dBevel', this._bevel != null ? this._bevel : 1.2);
+    },
+
     // ---------- 纹样加载 ----------
 
     /**
@@ -1088,6 +1234,7 @@ import { OrbitControls } from './OrbitControls.module.js';
       fd.append('boardD', String(this._size));
       fd.append('toolRadius', String(this._toolRadius != null ? this._toolRadius : 0.8));
       fd.append('bevel', String(this._bevel != null ? this._bevel : 1.2));
+      fd.append('presetKey', String(this._presetKey || 'flat'));
 
       const r = await fetch('/api/carve/board', { method: 'POST', body: fd });
       if (r.status === 422) {
@@ -1243,6 +1390,10 @@ import { OrbitControls } from './OrbitControls.module.js';
           this._sourceURL = img.src;
           this._heightData = {};   // 标记"已有模型"，避免 clearMesh 重建演示态
           this._applyCarveGeometry(geo, r.meta);
+          // 新纹样 =新的历史起点
+          this._history = [];
+          this._histIdx = -1;
+          this._pushHistory();
         } catch (err) {
           if (err.unmanufacturable) {
             this.toast('参数超出可制造范围：' + (err.issues[0] || ''));
@@ -1295,6 +1446,10 @@ import { OrbitControls } from './OrbitControls.module.js';
             const geo = this.parseGLB(r.buffer);
             this._heightData = {};
             this._applyCarveGeometry(geo, r.meta);
+            // 新纹样 = 新的历史起点
+            this._history = [];
+            this._histIdx = -1;
+            this._pushHistory();
             this.toast('自定义纹样模型已生成');
           } catch (err) {
             console.warn('[刻板] 后端不可用，回退前端建模:', err);
@@ -1324,6 +1479,11 @@ import { OrbitControls } from './OrbitControls.module.js';
       this._heightData = null;
       this._pattern = null;
       this._sourceURL = '';
+      this._sourceImg = null;
+      // 换纹样即重置历史与撤销栈
+      this._history = [];
+      this._histIdx = -1;
+      this._syncHistoryBtns();
       this.clearMesh();
       this.updateSpec();
     },
