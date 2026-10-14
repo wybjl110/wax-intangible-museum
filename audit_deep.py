@@ -345,11 +345,26 @@ def round4_logic_adversary(client) -> None:
        f"亮底图暗条H={ha[5,5]:.2f}>亮底H={ha[100,100]:.2f} / "
        f"暗底图暗底H={hb[5,5]:.2f}<亮条H={hb[100,100]:.2f}")
 
-    # 随机图：H 恒等于 1-gray（无任何猜测分支）
+    # 随机图：H 应等于 gamma(1-gray)，无任何猜测分支
     rng = np.random.RandomState(7)
     r = rng.rand(S, S).astype(np.float32)
-    hr, _ = _pattern_height(r)
-    ck("极性: H 恒等于 1-亮度（无分支）", np.allclose(hr, 1 - r, atol=1e-6))
+    hr, mode_r = _pattern_height(r)
+    from carve_api import GAMMA_CARVE
+    expect = np.power(np.clip(1.0 - r, 0, 1), GAMMA_CARVE)
+    ck("极性: H = gamma(1-亮度)，无分支猜测",
+       mode_r == "dark-carved" and np.allclose(hr, expect, atol=1e-5),
+       f"gamma={GAMMA_CARVE}")
+
+    # 退化输入：低对比度应被抑制为无纹样
+    from carve_api import MIN_CONTRAST
+    flat = np.full((S, S), 0.5, dtype=np.float32)
+    hf_, mode_f = _pattern_height(flat)
+    ck("退化: 纯色图被抑制", mode_f == "no-contrast" and hf_.max() < 1e-6,
+       f"对比度0.00 < {MIN_CONTRAST}")
+    weak = np.clip(0.5 + rng.normal(0, 0.01, (S, S)), 0, 1).astype(np.float32)
+    hw, mode_w = _pattern_height(weak)
+    ck("退化: 极低对比图被抑制", mode_w == "no-contrast" and hw.max() < 1e-6,
+       f"对比度{weak.max()-weak.min():.3f} < {MIN_CONTRAST}")
 
     # 均匀中灰不应崩
     try:
