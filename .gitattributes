@@ -48,5 +48,18 @@
 package-lock.json -text
 yarn.lock        -text
 pnpm-lock.yaml   -text
-frontend/public/database/batik-pattern/** filter=lfs diff=lfs merge=lfs -text
+# Git LFS：大体积二进制资源（纹样图 / 素材图）
+# 这些目录是站点运行时必需的大图，走 LFS 避免仓库对象膨胀
+# （仓库只存指针，clone/pull 时由 Git LFS 拉取真实文件）。
+# 更具体的路径规则优先于上面的 *.webp/*.jpg 等 binary 规则。
+# ------------------------------------------------------------
+# 说明：pattern-library 为未入库的新增目录，加 LFS 规则后
+#   git add 即生成 LFS 指针，无需迁移。
+#   batik-pattern / cultural-product 已作为普通 blob 提交在历史中，
+#   若要把它们也转入 LFS，需在工作树干净时执行（当前无远程，可安全重写历史）：
+#   git lfs migrate import --everything \
+#     --include="frontend/public/database/batik-pattern/**,frontend/public/database/cultural-product/**"
+frontend/public/database/pattern-library/** filter=lfs diff=lfs merge=lfs -text
+frontend/public/database/batik-pattern/**   filter=lfs diff=lfs merge=lfs -text
 frontend/public/database/cultural-product/** filter=lfs diff=lfs merge=lfs -text
+frontend/public/database/batik-pattern/** filter=lfs diff=lfs merge=lfs -text
