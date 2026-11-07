@@ -1,18 +1,4 @@
 # -*- coding: utf-8 -*-
-"""
-verify_real.py —— 用项目真实纹样图做全链路验证
-
-为什么需要这个脚本
-------------------
-此前所有验证都基于**合成纹样**（二值/径向对称的程序生成图），
-而用户实际使用的是**真实实拍纹样照片** —— 二者在灰度分布、
-对比度、噪声、边缘锐度上完全不同。
-
-合成图验证通过 ≠ 真实图可用。本脚本用项目里75 张真实纹样图
-跑完整链路，覆盖：极性判别 → 几何生成 → 导出 → 加工指标。
-
-运行：<venv>/Scripts/python.py verify_real.py
-"""
 from __future__ import annotations
 
 import glob
@@ -189,7 +175,7 @@ def main() -> int:
 
     # ---- 极性判别核查 ----
     print("\n【极性判别在真实图上的表现】")
-    from carve_api import _pattern_height, image_to_height, MIN_CONTRAST
+    from board_engine import _pattern_height, image_to_height, MIN_CONTRAST
     from PIL import Image
     no_pattern = 0
     for p in imgs[:20]:

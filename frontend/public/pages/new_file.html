@@ -372,15 +372,15 @@
         <main class="flex-1 flex flex-col overflow-hidden">
             <!-- 顶部导航栏（保留B结构，文字改为豆染分类） -->
             <header class="h-16 bg-white/90 border-b border-gray-200 flex items-center justify-between px-6">
-                <div class="flex space-x-6 overflow-x-auto scrollbar-hide">
-                    <a href="#" class="text-indigo-deep font-medium border-b-2 border-indigo-deep pb-1">全部</a>
-                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">历史源流</a>
-                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">工艺材料</a>
-                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">制作流程</a>
-                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">经典纹样</a>
-                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">传承人物</a>
-                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">创新发展</a>
-                    <a href="#" class="text-gray-600 hover:text-indigo-deep transition-colors pb-1">蓝染技艺</a>
+                <div class="flex space-x-6 overflow-x-auto scrollbar-hide" id="categoryNav">
+                    <a href="#" data-ep="1" data-cat="all" class="cat-link text-indigo-deep font-medium border-b-2 border-indigo-deep pb-1">全部</a>
+                    <a href="#" data-ep="1" data-cat="history" class="cat-link text-gray-600 border-b-2 border-transparent hover:text-indigo-deep transition-colors pb-1">历史源流</a>
+                    <a href="#" data-ep="2" data-cat="material" class="cat-link text-gray-600 border-b-2 border-transparent hover:text-indigo-deep transition-colors pb-1">工艺材料</a>
+                    <a href="#" data-ep="3" data-cat="process" class="cat-link text-gray-600 border-b-2 border-transparent hover:text-indigo-deep transition-colors pb-1">制作流程</a>
+                    <a href="#" data-ep="4" data-cat="pattern" class="cat-link text-gray-600 border-b-2 border-transparent hover:text-indigo-deep transition-colors pb-1">经典纹样</a>
+                    <a href="#" data-ep="5" data-cat="person" class="cat-link text-gray-600 border-b-2 border-transparent hover:text-indigo-deep transition-colors pb-1">传承人物</a>
+                    <a href="#" data-ep="6" data-cat="innovate" class="cat-link text-gray-600 border-b-2 border-transparent hover:text-indigo-deep transition-colors pb-1">创新发展</a>
+                    <a href="#" data-ep="3" data-cat="blue" class="cat-link text-gray-600 border-b-2 border-transparent hover:text-indigo-deep transition-colors pb-1">蓝染技艺</a>
                 </div>
                 <div class="flex items-center w-1/3 max-w-md">
                     <input type="text" placeholder="搜索豆染纪录片、传承人..." class="w-full px-4 py-2 bg-gray-100 rounded-l-full border-none focus:outline-none focus:ring-2 focus:ring-indigo-deep/50">
@@ -404,7 +404,7 @@
                         <div class="corner-ornament bottom-left"><span class="dot"></span></div>
                         <div class="corner-ornament bottom-right"><span class="dot"></span></div>
                         <div class="player-inner">
-                            <video id="mainVideo" src="" preload="metadata" playsinline controls controlsList="nodownload" class="w-full h-full"></video>
+                            <video id="mainVideo" src="" poster="resource/img/carving.jpg" preload="metadata" playsinline controls controlsList="nodownload" class="w-full h-full"></video>
                             <div class="video-poster-overlay" id="posterOverlay">
                                 <div class="poster-pattern"></div>
                                 <div class="poster-content">
@@ -439,19 +439,19 @@
                     <!-- 下方推荐网格（展示豆染作品/纹样） -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
                         <div class="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-lg transition">
-                            <div class="relative aspect-video"><img src="https://picsum.photos/id/104/400/225" alt="豆染纹样" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">豆染·蝴蝶纹</span></div>
+                            <div class="relative aspect-video"><img src="resource/img/butterfly-pattern.jpg" alt="豆染纹样" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">豆染·蝴蝶纹</span></div>
                         </div>
                         <div class="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-lg transition">
-                            <div class="relative aspect-video"><img src="https://picsum.photos/id/20/400/225" alt="豆染工具" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">黄豆粉+石灰</span></div>
+                            <div class="relative aspect-video"><img src="resource/img/carving.jpg" alt="豆染刻版" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">黄豆粉+石灰</span></div>
                         </div>
                         <div class="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-lg transition">
-                            <div class="relative aspect-video"><img src="https://picsum.photos/id/30/400/225" alt="靛蓝染缸" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">古法靛蓝</span></div>
+                            <div class="relative aspect-video"><img src="resource/img/paste-brush.jpg" alt="刷浆工艺" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">古法靛蓝</span></div>
                         </div>
                         <div class="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-lg transition">
-                            <div class="relative aspect-video"><img src="https://picsum.photos/id/152/400/225" alt="豆染成品" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">蓝底白花</span></div>
+                            <div class="relative aspect-video"><img src="resource/img/products-wall.jpg" alt="豆染成品" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">蓝底白花</span></div>
                         </div>
                         <div class="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-lg transition">
-                            <div class="relative aspect-video"><img src="https://picsum.photos/id/42/400/225" alt="传承人" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">手工艺人</span></div>
+                            <div class="relative aspect-video"><img src="resource/img/inheritors.jpg" alt="传承活动" class="w-full h-full object-cover"><span class="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">手工艺人</span></div>
                         </div>
                     </div>
                 </div>
@@ -477,27 +477,30 @@
     </div>
 
     <script>
-        // ---------- 豆染剧集数据（来自代码A，第一集使用本地路径）--------
+        // ---------- 豆染剧集数据（已接入本地视频与封面资源，位于 pages/resource/ 下）--------
         const episodesData = [{
             id: 1,
             title: '豆染的起源与历史',
             desc: '追溯豆染技艺的千年源流，探寻蓝白之美的文化根脉',
             duration: '约 15 分钟',
-            videoUrl: '../chroma_knowledge/batik/batik-video-ep1/batik-ai.mp4',
+            videoUrl: 'resource/media/ep1.mp4',
+            posterUrl: 'resource/img/carving.jpg',
             badge: '起源篇'
         }, {
             id: 2,
             title: '豆染的材料与工具',
             desc: '认识黄豆粉、石灰、靛蓝染液等传统材料与制作工具',
             duration: '约 12 分钟',
-            videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
+            videoUrl: 'resource/media/ep2.mp4',
+            posterUrl: 'resource/img/paste-brush.jpg',
             badge: '材料篇'
         }, {
             id: 3,
             title: '豆染的制作工艺流程',
             desc: '从调浆、绘花、染色到去浆，完整呈现豆染制作全过程',
             duration: '约 20 分钟',
-            videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+            videoUrl: 'resource/media/ep3.mp4',
+            posterUrl: 'resource/img/market-works.jpg',
             badge: '工艺篇'
         }, {
             id: 4,
@@ -505,6 +508,7 @@
             desc: '铜钱纹、万字纹、蝴蝶纹……解读豆染图案背后的文化寓意',
             duration: '约 16 分钟',
             videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
+            posterUrl: 'resource/img/butterfly-pattern.jpg',
             badge: '纹样篇'
         }, {
             id: 5,
@@ -512,13 +516,15 @@
             desc: '走进豆染传承人的世界，聆听他们守护传统技艺的动人故事',
             duration: '约 18 分钟',
             videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4',
+            posterUrl: 'resource/img/inheritors.jpg',
             badge: '人物篇'
         }, {
             id: 6,
             title: '豆染的创新与发展',
             desc: '当传统豆染遇见现代设计，古老技艺在当代焕发新生',
             duration: '约 14 分钟',
-            videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4',
+            videoUrl: 'resource/media/ep6.mp4',
+            posterUrl: 'resource/img/products-wall.jpg',
             badge: '创新篇'
         }];
 
@@ -532,6 +538,44 @@
 
         let currentEpisodeId = 1;
         let isVideoPlaying = false;
+
+        // ---------- 顶部分类导航 ----------
+        // 分类 -> 剧集映射（蓝染技艺作为"制作流程"第3集的别名，全部 = 默认第1集）
+        const epToCat = { 1: 'history', 2: 'material', 3: 'process', 4: 'pattern', 5: 'person', 6: 'innovate' };
+
+        // 按条件高亮/取消高亮顶部分类标签
+        function setActiveCategory(predicate) {
+            document.querySelectorAll('#categoryNav .cat-link').forEach(l => {
+                const isActive = predicate(l);
+                l.classList.toggle('text-indigo-deep', isActive);
+                l.classList.toggle('font-medium', isActive);
+                l.classList.toggle('border-indigo-deep', isActive);
+                l.classList.toggle('text-gray-600', !isActive);
+                l.classList.toggle('border-transparent', !isActive);
+            });
+        }
+
+        // 右侧剧集切换时，同步高亮顶部分类
+        function syncCategoryHighlight(episodeId) {
+            const cat = epToCat[episodeId] || 'all';
+            setActiveCategory(l => l.getAttribute('data-cat') === cat);
+        }
+
+        // 绑定顶部分类点击：切换对应剧集 + 高亮 + 播放 + 滚回播放器
+        function bindCategoryNav() {
+            document.querySelectorAll('#categoryNav .cat-link').forEach(link => {
+                link.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const epId = parseInt(link.getAttribute('data-ep'), 10);
+                    if (isNaN(epId)) return;
+                    switchEpisode(epId);
+                    setActiveCategory(l => l === link);
+                    playVideo();
+                    const player = document.querySelector('.player-section');
+                    if (player) player.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
+            });
+        }
 
         function renderEpisodesList() {
             episodesListEl.innerHTML = '';
@@ -557,11 +601,13 @@
             if (!ep) return;
             currentEpisodeId = episodeId;
             mainVideo.src = ep.videoUrl;
+            mainVideo.poster = ep.posterUrl || '';
             mainVideo.load();
             posterOverlay.classList.remove('hidden');
             isVideoPlaying = false;
             updateInfoBar(ep);
             updateActiveEpisode();
+            syncCategoryHighlight(episodeId);
         }
 
         function updateInfoBar(ep) {
@@ -613,8 +659,10 @@
             renderEpisodesList();
             const firstEp = episodesData[0];
             mainVideo.src = firstEp.videoUrl;
+            mainVideo.poster = firstEp.posterUrl || '';
             mainVideo.load();
             updateInfoBar(firstEp);
+            bindCategoryNav();
         }
         init();
     </script>

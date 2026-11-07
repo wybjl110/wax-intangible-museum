@@ -12,10 +12,39 @@ requests>=2.31.0
 # 配置
 python-dotenv>=1.0.1
 
-# ---- 3D 刻板建模（board_carver.py / board_export.py）----
+# ---- 3D 刻板建模（board_engine.py）----
 # numpy：高度场向量重采样、网格生成、法线计算
 numpy>=1.24
 # Pillow：纹样图解码与灰度化
 Pillow>=10.0
-# trimesh：刻板几何校验（闭合性 / 体积 / 可打印性），仅自检脚本使用
+# 纹样素材导入：中文文件名转小写拼音短横线命名
+pypinyin>=0.55
+# trimesh：刻板几何的**独立交叉复核**（闭合性 / 体积 / STL 读回）。
+# 仅 board_engine.py 的自检用到，缺失时只是跳过那几项断言，服务本身不依赖它。
 trimesh>=4.0
+
+# ---- 纹样检索数据库（db/ 子系统）----
+# ★ 以下全是**可选依赖**：缺任何一个都只降级对应能力（向量检索 → 关键词匹配），
+#   服务照常启动、接口照常返回，绝不因为缺依赖而 500。
+#
+# cn_clip —— 中文 CLIP（OFA-Sys）。原版 CLIP 的文本塔在英文语料上训练，
+#   对中文语义近零，搜「蝴蝶」匹配不到「蝶护花菱」。
+#   ⚠️ PyPI 上的包名是 cn_clip，不是 chinese-clip。
+#   ⚠️ Windows 安装有坑，见 db/README.md 的安装章节（lmdb 需预编译 wheel）。
+cn_clip>=1.6.0
+# cn_clip 1.6 的运行时依赖；Windows 上 lmdb 先装预编译 wheel
+six>=1.16
+timm>=1.0
+lmdb>=1.3
+# torch：CLIP 推理。CPU 版即可（709 条纹样，CPU 足够），装 CPU 版：
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+torch>=2.0
+torchvision>=0.15
+# transformers：cn_clip 的文本塔（RoBERTa-wwm-ext）依赖
+transformers>=4.30
+# modelscope：cn_clip 下载权重的国内镜像源（HuggingFace 常年被重置）
+modelscope>=1.9
+# faiss-cpu：向量索引后端。★ Windows 无 wheel，Linux 服务器上有；
+#   没装时自动降级为 numpy 暴力检索（709 条完全够用）。
+#   超过 1 万条才需要它，届时 pip install faiss-cpu
+# faiss-cpu>=1.7

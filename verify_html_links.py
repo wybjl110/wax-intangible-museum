@@ -58,7 +58,9 @@ for fname in htmls:
         if '${' in u or '%23' in u or re.search(r"['\"]\s*\+\s*", u):
             dynamic += 1
             continue
-        real = os.path.normpath(os.path.join(PAGES, u.replace('/', os.sep)))
+        # 剥离查询串(?v=缓存击穿)与片段(#)，它们不属于文件路径
+        u_path = u.split('?', 1)[0].split('#', 1)[0]
+        real = os.path.normpath(os.path.join(PAGES, u_path.replace('/', os.sep)))
         if os.path.exists(real):
             local_ok.append(u)
         else:
@@ -85,7 +87,8 @@ if fails:
     head('失效引用诊断')
     for x in fails:
         u = x.split('→ ')[-1].strip()
-        real = os.path.normpath(os.path.join(PAGES, u.replace('/', os.sep)))
+        u_path = u.split('?', 1)[0].split('#', 1)[0]
+        real = os.path.normpath(os.path.join(PAGES, u_path.replace('/', os.sep)))
         tip = ''
         if re.search(r'[\u4e00-\u9fff]', u):
             tip = '← 含中文路径（改名后未同步）'

@@ -1,0 +1,27 @@
+[Unit]
+Description=SRXZ 素染新章 后端 (Flask)
+After=network.target
+
+[Service]
+Type=simple
+# 换成你的实际路径
+WorkingDirectory=/var/www/srxz
+Environment="PATH=/var/www/srxz/venv/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="PYTHONUNBUFFERED=1"
+# ★ INDEX_STYLE=deploy —— 服务器上伺服**根目录**的 index.html。
+#   原因：纹样数据已绑定数据库，首页由后端注入数据后返回；
+#   部署版的静态资源路径带 frontend/public/pages/ 前缀（由 nginx 从
+#   web root 伺服），本地版是无前缀的（由后端伺服）。
+#   用错会导致静态资源全 404。详见 server._pick_index_file()。
+Environment="INDEX_STYLE=deploy"
+# 密钥放这里，不要写进代码
+EnvironmentFile=-/var/www/srxz/.env
+ExecStart=/var/www/srxz/venv/bin/python /var/www/srxz/server.py
+Restart=always
+RestartSec=5
+# 崩溃后自动重启，替代本地 watchdog 的角色
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Install]
+WantedBy=multi-user.target

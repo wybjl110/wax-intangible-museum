@@ -1,0 +1,23 @@
+{
+  "startedAt": "2026-11-07T13:19:47",
+  "sourceRoot": "D:\\新建文件夹\\Pattern Library",
+  "backup": "D:\\webui\\SRXZ\\db\\backups\\srxz_search_before_pattern_library_20261107_131947.db",
+  "scanned": 2180,
+  "targets": 1,
+  "imported": 1,
+  "failed": [],
+  "samples": [
+    {
+      "id": 2889,
+      "name": "白族织锦纹样图案 0771",
+      "file": "0771-bai-zu-zhi-jin-wen-yang-tu-an.webp",
+      "ethnicity": "白族",
+      "category": "图案纹",
+      "craft": "织锦",
+      "sourceUrl": "https://www.110go.com/tpk/36027576.html"
+    }
+  ],
+  "finishedAt": "2026-11-07T13:19:48",
+  "visibleCount": 2228,
+  "totalCount": 2889
+}

@@ -1,11 +1,22 @@
 /**
- * 一体式阴刻刻板几何验证
+ * 一体式阴刻刻板几何验证（**前端本地回退**路径）
  * 检查：底板+凹槽合并为单一闭合实体 / 阴刻方向正确 / 边缘平滑衔接 / 无破面
+ *
+ * 覆盖范围说明：后端建模路径由 board_engine.py 的自检（S2 几何 / S4 网格质量）
+ * 覆盖；本脚本针对的是**后端不可用时的前端本地回退建模**（buildReliefGeometry），
+ * 那是后端自检够不到的唯一代码路径，故独立保留。
+ *
+ * 用法：node verify_board_geometry.mjs（需与本文件同级存在 three.module.js）
  */
 import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
 import * as THREE from './three.module.js';
 
-const SRC = readFileSync('D:/webui/SRXZ/frontend/public/pages/js/print3d-studio.js', 'utf8');
+// 从本文件位置推导目标源码，不要写死绝对路径 —— 否则换台机器/克隆到别处必炸
+// （本项目明确要求跨平台可部署，pattern-img 目录改拼音就是为此）。
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = readFileSync(join(HERE, 'print3d-studio.js'), 'utf8');
 let fail = 0;
 const ck = (n, c, d = '') => { console.log((c ? '  [OK] ' : '  [FAIL] ') + n + (d ? ' - ' + d : '')); if (!c) fail++; };
 
@@ -17,8 +28,13 @@ globalThis.addEventListener = () => {};
 let patched = SRC
   .replace(/^import \* as THREE from 'three';\s*$/m, 'const THREE = globalThis.__T;')
   .replace(/^import \{ OrbitControls \} from '\.\/OrbitControls\.module\.js';\s*$/m, 'const OrbitControls = class {};')
-  .replace(/^export default print3d;\s*$/m, '')
-  .replace(/^export \{ print3d \};\s*$/m, '')
+  // 剥离顶层 ESM 导出语句。
+  // 注意：这里**必须用通用规则**，不能写死 `export default print3d;` / `export { print3d };` ——
+  // 那两个写法本身就引用不到 IIFE 内部的 print3d（会导致浏览器报
+  // "Export 'print3d' is not defined in module"），已改为从 window 取引用后导出。
+  // 写死旧写法会让本脚本的剥离静默失效，eval 时抛 SyntaxError。
+  .replace(/^\s*export\s+default\s+[\w$.]+;\s*$/gm, '')
+  .replace(/^\s*export\s*\{[^}]*\};\s*$/gm, '')
   .replace('global.print3d = print3d;', 'global.print3d = print3d; global.__T2 = { buildReliefGeometry, mergeGeometries, BOARD_THICKNESS };');
 globalThis.__T = THREE;
 eval(patched);
@@ -83,7 +99,11 @@ ck('中心(花纹)低于边缘(留边)', centerY < edgeY - 0.1,
 console.log('\n=== 3. 一体式合并结构 ===');
 // 合并后应含 顶面(细分) + 侧壁(环×2) + 底面(4顶点)
 const expectedSideVerts = 4 * 61 * 2;  // ring = 4*seg, 每点2顶点
-ck('侧壁顶点数正确', vert > expectedSideVerts + 4, vert + ' > ' + expectedSideVerts + 4);
+// 先算好阈值再拼消息：写成 `vert + ' > ' + expectedSideVerts + 4` 会因为
+// 字符串拼接把 488 变成 "4884"（数值比较用的却是 488+4=492），
+// 于是打印出「3962 > 4884」这种「数字自相矛盾却标 OK」的假绿。
+const sideVertsMin = expectedSideVerts + 4;
+ck('侧壁顶点数正确', vert > sideVertsMin, vert + ' > ' + sideVertsMin);
 // 尺寸 = 成品尺寸
 geo.computeBoundingBox();
 const bx = geo.boundingBox.max.x - geo.boundingBox.min.x;

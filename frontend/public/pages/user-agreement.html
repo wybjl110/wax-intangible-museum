@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>用户协议 - 素染新章</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        dye: { DEFAULT: '#1B2A4A', light: '#2a3f6f', dark: '#0f1a2e' },
+                        ink: { DEFAULT: '#2D2D2D', light: '#6B7280' },
+                        gold: { DEFAULT: '#C8956C', light: '#d4a87e' },
+                        vermillion: '#B8423A',
+                        paper: '#F7F5F2'
+                    },
+                    fontFamily: {
+                        serif: ['Noto Serif SC', 'serif'],
+                        sans: ['Noto Sans SC', 'sans-serif']
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        body { background: #F7F5F2; }
+        /* 协议正文：行距放宽，长段落可读性 */
+        .doc h2 {
+            font-family: 'Noto Serif SC', serif;
+            color: #1B2A4A;
+            font-weight: 700;
+            font-size: 1.05rem;
+            margin: 2rem 0 0.75rem;
+            padding-left: 0.65rem;
+            border-left: 3px solid #C8956C;
+        }
+        .doc p, .doc li { line-height: 1.95; color: #3a3a3a; font-size: 0.9rem; }
+        .doc ul { list-style: none; padding-left: 0.2rem; }
+        .doc ul li { position: relative; padding-left: 1.1rem; margin: 0.2rem 0; }
+        .doc ul li::before {
+            content: ''; position: absolute; left: 0.15rem; top: 0.85em;
+            width: 5px; height: 5px; border-radius: 50%; background: #C8956C;
+        }
+        .doc strong { color: #1B2A4A; font-weight: 700; }
+        .doc .note {
+            background: #FFF9F0; border-left: 3px solid #C8956C;
+            padding: 0.75rem 1rem; border-radius: 0 6px 6px 0; margin: 0.75rem 0;
+        }
+        .doc .note p { font-size: 0.85rem; color: #5a4a35; }
+        /* 打印：去掉导航与装饰 */
+        @media print {
+            .no-print { display: none !important; }
+            body { background: #fff; }
+            .doc h2 { break-after: avoid; }
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <!-- 顶部导航 -->
+    <nav class="no-print sticky top-0 z-50 bg-dye/95 backdrop-blur border-b border-gold/20">
+        <div class="max-w-4xl mx-auto px-6 h-16 flex items-center justify-between">
+            <a href="./index.html" class="flex items-center gap-2 text-white hover:text-gold transition-colors">
+                <i class="fas fa-yin-yang text-gold"></i>
+                <span class="font-serif text-lg font-bold tracking-wide">素染新章</span>
+            </a>
+            <div class="flex items-center gap-4">
+                <span class="text-white/60 text-xs hidden sm:block">用户协议</span>
+                <a href="./index.html" class="text-white/80 hover:text-gold text-sm transition-colors">
+                    <i class="fas fa-arrow-left mr-1"></i>返回首页
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-4xl mx-auto px-6 py-10">
+
+        <!-- 标题区 -->
+        <header class="text-center mb-10">
+            <div class="inline-flex items-center gap-2 text-gold text-xs tracking-widest mb-3">
+                <span class="w-8 h-px bg-gold/50"></span>
+                <span>TERMS OF SERVICE</span>
+                <span class="w-8 h-px bg-gold/50"></span>
+            </div>
+            <h1 class="font-serif text-3xl md:text-4xl font-bold text-dye mb-3">用户协议</h1>
+            <p class="text-ink-light text-sm">素染新章 · 以数字基因守护民族纹样</p>
+            <p class="text-ink-light text-xs mt-2">版本 1.0 · 生效日期 2026 年 10 月 28 日</p>
+        </header>
+
+        <div class="doc bg-white rounded-2xl shadow-sm border border-black/5 p-7 md:p-10">
+
+            <div class="note mb-8">
+                <p><strong>请在使用前完整阅读本协议。</strong>本协议是你与素染新章项目运营方之间就账号注册与使用所订立的约定。点击「注册」即表示你已阅读、理解并接受本协议全部条款；如不同意，请停止使用。</p>
+            </div>
+
+            <h2>一、协议主体与适用范围</h2>
+            <p>本协议由使用本平台的注册用户（下称「你」）与素染新章项目运营方（下称「我们」）共同订立，适用于平台的全部功能，包括但不限于：民族纹样资料库浏览与检索、AI 纹样图像生成、纹样 3D 刻板建模导出、用户账号体系及相关留言反馈功能。</p>
+            <p>平台的运营与内容采集工作由贵州人文科技学院素染新章团队承担。你可通过页面公示的联系方式与我们联系。</p>
+
+            <h2>二、账号注册与使用</h2>
+            <ul>
+                <li>注册账号时，你应提供真实、准确、完整的信息。账号一经注册，即视为你本人所有。</li>
+                <li>你应妥善保管账号及密码。<strong>账号的一切行为及由此产生的责任由你承担</strong>，包括但不限于因密码泄露导致的第三方使用。</li>
+                <li>你不得将账号出借、出租、转让或以任何方式提供给他人使用。</li>
+                <li>我们有权对违反本协议或法律法规的账号采取警示、限制功能、暂停或终止服务等措施，并保留追究责任的权利。</li>
+                <li>你发现账号存在被盗用、异常登录等情形时，应立即通过页面公示的联系方式通知我们，以便我们及时处置。</li>
+            </ul>
+
+            <h2>三、纹样资料的授权状态与使用限制</h2>
+            <div class="note">
+                <p><strong>这是本协议最重要的一节，请务必仔细阅读。</strong>平台展示的民族纹样资料，绝大多数来源于我们对贵州等地非遗纹样的田野采集，部分条目已完成或正在进行知识产权确权，<strong>仍有相当比例处于「待确权」「确权中」状态</strong>。平台对每一条纹样标注了其版权状态，你可在纹样详情中查看。</p>
+            </div>
+            <ul>
+                <li>平台展示的纹样资料、构图描述、寓意阐释、色彩方案、工艺信息及其衍生成果，其权利归属依该纹样详情页标注的版权状态确定，<strong>可能属于原纹样传承人、相关社区、传承单位或经合法授权的权利人</strong>。</li>
+                <li>你将纹样资料用于<strong>学习、研究、非商业展示</strong>目的的，可依法使用；用于商业目的的，须自行确认并取得相应权利人的授权。</li>
+                <li>你不得对纹样资料进行任何形式的<strong>歪曲、丑化、贬损性使用</strong>，不得删除、遮盖来源标注，不得以任何方式暗示你拥有纹样的知识产权或传承人身份。</li>
+                <li>你不得将纹样资料用于含有<strong>种族歧视、民族侮辱、地域歧视、邪教、暴力、色情、侵犯他人权益</strong>等违法有害内容的用途。</li>
+                <li>对于濒危纹样（平台以「濒危」标识）及涉及特定社区文化禁忌的内容，你应尊重其文化语境，谨慎、负责任地使用。</li>
+                <li>部分纹样的文化溯源、传承人口述等资料尚在采集中，页面内容可能存在<strong>待补充或不完整</strong>之处，这不代表最终学术结论。</li>
+            </ul>
+
+            <h2>四、AI 生成内容与数字成果</h2>
+            <ul>
+                <li>平台运用人工智能模型，依据你的描述生成纹样图像。生成结果由算法基于纹样库资料与模型学习产生，<strong>具有概率性，可能与真实存在的传统纹样不完全一致</strong>，不应作为工艺指导、学术研究或商业交付的唯一依据。</li>
+                <li>AI 生成内容的<strong>著作权归属依法确定</strong>。你在合法使用范围内提交描述并使用生成结果的，相应的权利依《著作权法》及相关规定处理；涉及具体纹样知识产权的，仍应遵守本协议第三条的限制。</li>
+                <li>你应对你的提示词描述负责，不得利用生成功能制作违法违规内容。因你提交的内容或用途引发的争议与责任，由你自行承担。</li>
+                <li>我们保留因技术原因调整、替换模型或暂停生成功能的权利；已消耗的资源是否退还依届时页面公示规则处理。</li>
+            </ul>
+
+            <h2>五、3D 刻板建模与导出</h2>
+            <ul>
+                <li>平台提供纹样图转 3D 刻板模型（GLB / STL）的功能，导出文件可用于制作实体模具、雕刻或教学演示。</li>
+                <li>导出模型的精度取决于源图分辨率与纹样本身的二维形态，<strong>不等同于可直接用于生产的工程图纸</strong>，实际制作前请自行校核并保留安全余量。</li>
+                <li>使用导出模型进行商业生产前，请自行确认相关纹样与工艺的授权状态（见第三条）。</li>
+            </ul>
+
+            <h2>六、你的上传与内容</h2>
+            <ul>
+                <li>你上传的图片仅用于完成当次检索、生成等即时处理功能，<strong>默认在服务器保留不超过 6 小时</strong>后由系统自动清理。</li>
+                <li>你上传的内容应确保<strong>你本人拥有合法权利</strong>，或已获权利人授权。你不得上传侵犯他人著作权、肖像权、隐私权的内容，或上传含有恶意程序的文件。</li>
+                <li>平台会对你上传的图片进行格式与内容校验（包括文件类型识别与真实解码），不符合要求的将被拒绝。</li>
+                <li>你在平台内提交的留言、反馈内容，你应确保不侵犯他人合法权益。我们有权对违法或不当内容进行删除处理。</li>
+            </ul>
+
+            <h2>七、你的权利</h2>
+            <ul>
+                <li><strong>查阅与更正</strong>：你可以随时查看你的账号信息（昵称、邮箱、手机号），并通过联系方式要求更正。</li>
+                <li><strong>删除与注销</strong>：你可以申请注销账号，注销后你的账号信息将被删除或匿名化处理。法律另有规定需保留的除外。</li>
+                <li><strong>数据可携带</strong>：经你申请并完成身份核验后，我们可以向你提供你所提交内容的数据副本。</li>
+                <li><strong>撤回同意</strong>：你可以随时撤回对本协议的同意，但这不影响撤回前基于同意已进行的处理活动。</li>
+            </ul>
+
+            <h2>八、我们如何使用你的信息</h2>
+            <ul>
+                <li>我们仅收集为提供服务所必需的信息：<strong>昵称、邮箱、手机号（选填）、密码的加密摘要</strong>，以及你主动提交的留言与上传文件。</li>
+                <li><strong>密码不以明文存储</strong>，采用加盐多轮哈希（PBKDF2-HMAC-SHA256）保存；登录凭证采用短期访问令牌与可吊销的刷新令牌机制，刷新令牌仅存于受保护的 HttpOnly Cookie 中，浏览器脚本无法读取。</li>
+                <li>我们为防范撞库、暴力破解与自动化滥用，对登录、注册、检索等接口实施请求频率限制、跨站请求伪造防护与接口调用签名校验。</li>
+                <li>我们不会将你的个人信息出售给第三方。除法律法规要求、获得你的授权，或为提供服务所必需（如云服务、模型服务提供方处理请求）外，不会向第三方提供。</li>
+                <li>我们会在法律要求或服务运营确有必要的范围内保留记录。除本协议第六条所述上传文件的定期清理外，账号信息的保存期限为法律法规要求的期限。</li>
+            </ul>
+
+            <h2>九、协议的变更</h2>
+            <p>我们可能根据法律法规变化或服务调整修订本协议。修订后的协议将在本页面公布，并更新顶部的版本号与生效日期。涉及你核心权益的重大变更，我们将通过显著方式提示。<strong>你在协议变更后继续使用平台服务，即视为接受修订后的协议</strong>；如不接受，请停止使用并可申请注销账号。</p>
+
+            <h2>十、免责声明</h2>
+            <ul>
+                <li>本平台按「现状」与「可用」提供。我们会尽力保障服务稳定与数据安全，但<strong>不保证服务绝对不中断、不出现错误、或完全无恶意代码</strong>。</li>
+                <li>平台纹样资料的<strong>准确性、完整性</strong>以田野采集与学术研究为限，其中标注「待补」「待确认」的内容不构成权威结论。</li>
+                <li>AI 生成结果不构成对传统工艺的准确复原或工艺指导。</li>
+                <li>因不可抗力、网络故障、第三方服务中断等超出我们合理控制范围的原因导致的服务中断或数据损失，我们在法律允许的范围内不承担责任。</li>
+            </ul>
+
+            <h2>十一、法律适用与争议解决</h2>
+            <p>本协议的订立、生效、解释、履行及争议解决均适用<strong>中华人民共和国大陆地区法律</strong>（不含港澳台地区法律）。</p>
+            <p>因本协议产生的争议，双方应首先友好协商解决；协商不成的，任何一方均可向<strong>我们运营主体所在地有管辖权的人民法院</strong>提起诉讼。</p>
+
+            <h2>十二、联系我们</h2>
+            <ul>
+                <li>运营主体：贵州人文科技学院 · 素染新章项目团队</li>
+                <li>联系电话：18886035189</li>
+                <li>反馈渠道：本平台「联系我们」留言功能</li>
+            </ul>
+
+            <div class="note mt-10">
+                <p>如果你对本协议有任何疑问，或发现纹样资料的授权状态标注有误，<strong>欢迎通过上述方式与我们联系</strong> —— 我们会认真核实并在必要时更正。纹样数据的准确性依赖于每一位使用者的监督与补充。</p>
+            </div>
+
+            <p class="text-center text-ink-light text-xs mt-8 pt-6 border-t border-black/5">
+                素染新章 · 以数字基因守护民族纹样
+            </p>
+        </div>
+
+        <!-- 返回按钮 -->
+        <div class="no-print text-center mt-8">
+            <a href="./index.html" class="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-dye text-white text-sm hover:bg-dye-light transition-colors">
+                <i class="fas fa-arrow-left"></i>返回并继续注册
+            </a>
+        </div>
+
+    </main>
+
+    <footer class="no-print border-t border-black/5 mt-10 py-6">
+        <p class="text-center text-ink-light text-xs">© 素染新章 · 贵州人文科技学院</p>
+    </footer>
+
+</body>
+</html>

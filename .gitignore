@@ -6,6 +6,19 @@
 *.key
 secrets.json
 config.local.*
+# JWT 签名密钥的本地自动生成副本（生产环境用环境变量 JWT_SECRET）
+auth/.jwt_secret
+# 接口签名密钥的本地自动生成副本（生产环境用环境变量 API_SIGN_SECRET）
+security/.api_sign_secret
+# 管理员子系统的本地密钥副本（★ 全部绝不入库）
+# admin/.admin_path       隐形路径前缀
+# admin/.admin_gate       二次访问密钥
+# admin/.admin_jwt_secret 管理员 JWT 签名密钥
+# admin/.admin_master     MFA 密钥加密主密钥
+admin/.admin_path
+admin/.admin_gate
+admin/.admin_jwt_secret
+admin/.admin_master
 
 # ========== Python ==========
 __pycache__/
@@ -45,6 +58,21 @@ pnpm-debug.log*
 *-wal
 *-shm
 
+# ========== 纹样检索子系统（db/）==========
+# FAISS 索引是派生缓存，可从库重建，不入库
+db/index.faiss
+db/index.faiss.meta
+db/index.*.faiss
+db/index.*.faiss.meta
+# CLIP 权重（753MB，运行时从 ModelScope 下载）
+db/models/
+# 用户上传的检索图片（临时，定期清理）
+static/upload_temp/
+# 静态产物（可由库中的纹样数据重新生成）
+static/preview/
+static/svg/
+static/glb/
+
 # ========== 编辑器 / 系统 ==========
 .vscode/
 .idea/
@@ -60,9 +88,16 @@ desktop.ini
 logs/
 tmp/
 temp/
+.watchdog.lock
 *.tmp
 *.bak
 *.orig
+
+# ========== 本地工作目录 ==========
+# .workbuddy/ 是本地状态，与代码无关，不应入库：
+#   memory/  项目记忆与每日工作日志（多人协作时各写各的，入库会互相覆盖）
+#   tmp/     临时产物（实测截图、中间文件等）
+.workbuddy/
 
 # ========== 操作系统垃圾 ==========
 ehthumbs.db
@@ -73,3 +108,10 @@ $RECYCLE.BIN/
 # 如需协作共享这些素材，改为显式取消注释
 # frontend/public/database/
 # frontend/public/chroma_konwledge/
+
+# ========== 数据库本地备份（含旧导出，非源码，不入库）==========
+db/backups/
+
+# ========== Office 二进制（本地源稿 / 备份，非源码）==========
+*.pptx
+*.ppt
