@@ -115,6 +115,38 @@ except (TypeError, ValueError):
 if PATTERN_INJECT_LIMIT < 0:
     PATTERN_INJECT_LIMIT = 0
 
+# 首页精选名单（必须与 frontend/public/pages/index.html 的 initHomeFeatured
+# 中硬编码的名单完全一致）。开启 PATTERN_INJECT_LIMIT 时，这些纹样会被
+# 优先保留在注入集合里，避免首页精选区因内联数据被截断而退化成「前 6 条」。
+HOME_FEATURED_NAMES = frozenset([
+    "蝴蝶妈妈纹", "百鸟衣纹", "饕餮纹", "锡绣几何纹", "银角纹（西江型）", "飞天纹",
+])
+
+
+def cap_records(records, limit):
+    """Phase 0 规模化：把内联注入集合截断到 limit 条，但优先保留首页精选
+    名单与濒危纹样，保证首页精选区 / 濒危区在截断后依然正常显示。
+
+    ★ 主网格与详情已由前端走 /api/search/patterns 与 /api/search/detail
+      接口，内联 patternData 只作离线兜底 + 首页特性源；因此截断内联集合
+      不会影响正常线上网格/详情，只缩小离线兜底与首页特性的可选范围。
+    """
+    if not limit or limit <= 0 or len(records) <= limit:
+        return records
+    out, seen = [], set()
+    for r in records:
+        if r.get("name") in HOME_FEATURED_NAMES or r.get("endangered"):
+            out.append(r)
+            seen.add(r.get("id"))
+    for r in records:
+        if len(out) >= limit:
+            break
+        rid = r.get("id")
+        if rid not in seen:
+            out.append(r)
+            seen.add(rid)
+    return out
+
 # compact 模式下隐藏记录保留的字段：足够渲染首页精选 / 濒危区 / 3D 下拉
 # 与筛选匹配，又不暴露 description / meaning / cultural_origin 等长文本。
 _COMPACT_KEEP = frozenset((
@@ -202,9 +234,7 @@ def build_payload(hidden_mode=None):
     all_records = load_front_records(include_hidden=True, hidden_mode=mode)
     # ★ count 永远是全量（与库一致，供健康/一致性校验与首页统计使用）；
     #   injectedCount 才是真正注入 HTML 的条数（受 PATTERN_INJECT_LIMIT 约束）。
-    records = all_records
-    if PATTERN_INJECT_LIMIT > 0:
-        records = all_records[:PATTERN_INJECT_LIMIT]
+    records = cap_records(all_records, PATTERN_INJECT_LIMIT)
     snapshot = [_snapshot_of(r) for r in records]
     meta = {
         "count": len(all_records),
