@@ -585,6 +585,7 @@
                     <a href="#" data-page="courses" class="nav-link px-4 py-2 rounded-lg text-sm font-medium text-ink hover:text-dye transition" onclick="navigateTo('courses', event)">传承课程</a>
                     <a href="#" data-page="print3d" class="nav-link px-4 py-2 rounded-lg text-sm font-medium text-ink hover:text-dye transition" onclick="navigateTo('print3d', event)">3D刻板</a>
                     <a href="#" data-page="contact" class="nav-link px-4 py-2 rounded-lg text-sm font-medium text-ink hover:text-dye transition" onclick="navigateTo('contact', event)">联系我们</a>
+                    <a href="/governance.html" class="nav-link px-4 py-2 rounded-lg text-sm font-medium text-ink hover:text-dye transition" title="非遗数据治理工作台">数据治理</a>
                 </div>
                 
                 <!-- 用户区域 -->
@@ -653,6 +654,7 @@
                 <a href="#" data-page="courses" onclick="navigateTo('courses', event);toggleMobileMenu()" class="block px-4 py-3 rounded-xl text-ink hover:bg-gray-50 font-medium">传承课程</a>
                 <a href="#" data-page="print3d" onclick="navigateTo('print3d', event);toggleMobileMenu()" class="block px-4 py-3 rounded-xl text-ink hover:bg-gray-50 font-medium">3D刻板</a>
                 <a href="#" data-page="contact" onclick="navigateTo('contact', event);toggleMobileMenu()" class="block px-4 py-3 rounded-xl text-ink hover:bg-gray-50 font-medium">联系我们</a>
+                <a href="/governance.html" class="block px-4 py-3 rounded-xl text-ink hover:bg-gray-50 font-medium">数据治理</a>
                 <a href="#" onclick="toggleLoginModal();toggleMobileMenu()" class="block px-4 py-3 rounded-xl text-dye font-medium"><i class="fas fa-user mr-2"></i>登录</a>
             </div>
         </div>
@@ -686,12 +688,6 @@
                 
                 <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-24 lg:py-36">
                     <div class="text-center">
-                        <!-- 徽章 - 升级 -->
-                        <div class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/[0.08] backdrop-blur-md text-white/80 text-sm mb-10 border border-white/10" style="animation: fadeIn 1s ease 0.2s both;">
-                            <i class="fas fa-gem text-gold text-xs"></i>
-                            <span class="tracking-wider">第八届全球人工智能精英赛参赛项目</span>
-                            <i class="fas fa-gem text-gold text-xs"></i>
-                        </div>
                         <!-- 主标题 - 升级 -->
                         <h1 class="hero-title font-serif text-4xl sm:text-5xl lg:text-7xl font-bold text-white mb-8 leading-tight tracking-wide" style="animation: fadeIn 1s ease 0.4s both; text-shadow: 0 4px 30px rgba(0,0,0,0.3);">
                             以数字基因<br class="sm:hidden"><span class="bg-gradient-to-r from-[#C8956C] to-[#d4a87e] bg-clip-text text-transparent">守护民族纹样千年记忆</span>
@@ -701,20 +697,20 @@
                         <!-- 核心数据 - 升级为玻璃卡片 -->
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 max-w-3xl mx-auto mb-14" style="animation: fadeIn 1s ease 0.8s both;">
                             <div class="bg-white/[0.08] backdrop-blur-md rounded-2xl p-6 text-center border border-white/10 float-animation hover:bg-white/[0.12] transition-all duration-300" style="animation-delay: 0s">
-                                <div class="stats-number text-5xl sm:text-6xl font-bold text-gold" data-target="458" style="text-shadow: 0 0 30px rgba(200,149,108,0.3);">0</div>
-                                <div class="text-white/80 mt-2 font-medium">收录 458 种独家授权豆染纹样</div>
-                                <div class="text-white/40 text-xs mt-1">黔东南 8 产地独家授权</div>
-                                <div class="text-white/30 text-[10px] mt-0.5">经研究验证的真实传统纹样</div>
+                                <div class="stats-number text-5xl sm:text-6xl font-bold text-gold" data-stat="total" data-target="2889" style="text-shadow: 0 0 30px rgba(200,149,108,0.3);">0</div>
+                                <div class="text-white/80 mt-2 font-medium">收录 <span data-stat-text="total" data-comma="1">2,889</span> 种可溯源豆染纹样</div>
+                                <div class="text-white/40 text-xs mt-1">其中 <span data-stat-text="visible" data-comma="1">2,228</span> 种已开放浏览</div>
+                                <div class="text-white/30 text-[10px] mt-0.5">来源可溯 · 逐条留痕</div>
                             </div>
                             <div class="bg-white/[0.08] backdrop-blur-md rounded-2xl p-6 text-center border border-white/10 float-animation hover:bg-white/[0.12] transition-all duration-300" style="animation-delay: 0.2s">
-                                <div class="stats-number text-5xl sm:text-6xl font-bold text-gold" data-target="47" style="text-shadow: 0 0 30px rgba(200,149,108,0.3);">0</div>
-                                <div class="text-white/80 mt-2 font-medium">覆盖 47 个民族</div>
-                                <div class="text-white/40 text-xs mt-1">覆盖全国四大区域</div>
+                                <div class="stats-number text-5xl sm:text-6xl font-bold text-gold" data-stat="ethnicTotal" data-target="47" style="text-shadow: 0 0 30px rgba(200,149,108,0.3);">0</div>
+                                <div class="text-white/80 mt-2 font-medium">覆盖 <span data-stat-text="ethnicTotal">47</span> 个民族</div>
+                                <div class="text-white/40 text-xs mt-1">已开放浏览覆盖 <span data-stat-text="ethnicVisible">9</span> 个民族</div>
                             </div>
                             <div class="bg-white/[0.08] backdrop-blur-md rounded-2xl p-6 text-center border border-white/10 float-animation hover:bg-white/[0.12] transition-all duration-300" style="animation-delay: 0.4s">
-                                <div class="stats-number text-5xl sm:text-6xl font-bold text-vermillion" data-target="34" style="text-shadow: 0 0 30px rgba(184,66,58,0.3);">0</div>
-                                <div class="text-white/80 mt-2 font-medium">%濒危抢救</div>
-                                <div class="text-white/40 text-xs mt-1">227种纹样亟需数字化保护</div>
+                                <div class="stats-number text-5xl sm:text-6xl font-bold text-vermillion" data-stat="endangeredRate" data-target="7.9" data-suffix="%" style="text-shadow: 0 0 30px rgba(184,66,58,0.3);">0</div>
+                                <div class="text-white/80 mt-2 font-medium">% 濒危待抢救</div>
+                                <div class="text-white/40 text-xs mt-1"><span data-stat-text="endangered">227</span> 种纹样亟需数字化保护</div>
                             </div>
                         </div>
                         
@@ -754,7 +750,7 @@
                                 <i class="fas fa-search text-2xl text-dye"></i>
                             </div>
                             <h3 class="font-serif font-bold text-lg text-dye mb-3">纹样采集</h3>
-                            <p class="text-sm text-ink-light leading-relaxed">深入黔东南 8 个豆染核心产地，记录 458 种豆染非遗纹样（独家授权）的形态、寓意与工艺</p>
+                            <p class="text-sm text-ink-light leading-relaxed">深入黔东南 8 个豆染核心产地，记录 <span data-stat-text="total" data-comma="1">2,889</span> 种豆染非遗纹样的形态、寓意与工艺</p>
                             <div class="mt-4 text-xs text-dye/60 font-medium"><i class="fas fa-arrow-right mr-1"></i>探索纹样库</div>
                         </div>
                         <div class="glass-card p-8 text-center reveal reveal-delay-2" onclick="navigateTo('ai', event)">
@@ -796,7 +792,7 @@
                     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4" id="homeFeaturedGrid"></div>
                     <div class="text-center mt-10">
                         <button onclick="navigateTo('patterns', event)" class="px-8 py-3 rounded-xl border-2 border-dye text-dye font-medium hover:bg-dye hover:text-white transition">
-                            <i class="fas fa-th-large mr-2"></i>浏览 48 个深度录入豆染纹样（共 458 种授权）
+                            <i class="fas fa-th-large mr-2"></i>浏览 48 个深度录入豆染纹样（共 2,889 种收录）
                         </button>
                     </div>
                 </div>
@@ -815,7 +811,7 @@
                                 <i class="fas fa-exclamation-triangle"></i> 濒危抢救
                             </div>
                             <h2 class="font-serif text-3xl sm:text-4xl font-bold text-dye mb-6">227种纹样<br>正在消失</h2>
-                            <p class="text-[#991b1b] font-semibold leading-relaxed mb-6">34%的纹样处于濒危状态，其中京族、花瑶、白裤瑶等民族的纹样濒危率高达100%。传承人老龄化，年轻一代不再习艺，一旦传承人离去，纹样便永远消失。</p>
+                            <p class="text-[#991b1b] font-semibold leading-relaxed mb-6"><span data-stat-text="endangeredRate" data-fixed="1">7.9</span>% 的纹样处于濒危状态，其中赫哲族、鄂伦春族、畲族、京族已记录在册的纹样全部处于濒危。传承人老龄化，年轻一代不再习艺，一旦传承人离去，纹样便永远消失。</p>
                             <div class="grid grid-cols-3 gap-4 mb-8">
                                 <div class="bg-white rounded-xl p-4 text-center shadow-sm">
                                     <div class="text-2xl font-bold text-vermillion">39.7%</div>
@@ -870,7 +866,7 @@
                     </div>
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-6">
                         <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-6 text-center">
-                            <div class="text-4xl font-bold text-gold mb-2">458</div>
+                            <div class="text-4xl font-bold text-gold mb-2"><span data-stat-text="total" data-comma="1">2,889</span></div>
                             <div class="text-sm text-white/70">传统纹样</div>
                             <div class="text-xs text-white/40 mt-1">经研究验证</div>
                         </div>
@@ -894,7 +890,7 @@
                         <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-6">
                             <div class="flex items-center gap-3 mb-4">
                                 <div class="w-10 h-10 rounded-xl bg-gold/20 flex items-center justify-center"><i class="fas fa-map-marked-alt text-gold"></i></div>
-                                <div><div class="font-bold">四大区域覆盖</div><div class="text-xs text-white/50">全国47个民族</div></div>
+                                <div><div class="font-bold">四大区域覆盖</div><div class="text-xs text-white/50">全国 47 个民族</div></div>
                             </div>
                             <div class="grid grid-cols-4 gap-2 text-center text-xs">
                                 <div class="bg-white/10 rounded-lg p-2"><div class="font-bold text-gold">121</div>西南</div>
@@ -935,7 +931,7 @@
                             </div>
                             <h3 class="font-serif text-lg font-bold text-dye mb-1">张婷婷</h3>
                             <p class="text-xs text-gold mb-3">贵阳市市级非遗豆染传承人</p>
-                            <p class="text-sm text-ink-light leading-relaxed">458种纹样中127种仅她会做。豆染技艺面临失传，我们与她深度合作，数字化记录每一道工序。</p>
+                            <p class="text-sm text-ink-light leading-relaxed"><span data-stat-text="total" data-comma="1">2,889</span> 种纹样中 127 种仅她会做。豆染技艺面临失传，我们与她深度合作，数字化记录每一道工序。</p>
                         </div>
                         <div class="bg-paper rounded-2xl p-8 text-center hover:shadow-lg transition">
                             <div class="w-20 h-20 mx-auto mb-4 rounded-full bg-gold/10 flex items-center justify-center">
@@ -943,7 +939,7 @@
                             </div>
                             <h3 class="font-serif text-lg font-bold text-dye mb-1">赵琳菊</h3>
                             <p class="text-xs text-gold mb-3">非遗保护研究导师</p>
-                            <p class="text-sm text-ink-light leading-relaxed">指导纹样田野调研方法论，确保458条独家授权数据经研究验证真实可靠，从学术角度把关项目质量。</p>
+                            <p class="text-sm text-ink-light leading-relaxed">指导纹样田野调研方法论，确保 2,889 条可溯源数据经研究验证真实可靠，从学术角度把关项目质量。</p>
                         </div>
                         <div class="bg-paper rounded-2xl p-8 text-center hover:shadow-lg transition">
                             <div class="w-20 h-20 mx-auto mb-4 rounded-full bg-vermillion/10 flex items-center justify-center">
@@ -1009,7 +1005,7 @@
                 <!-- 传统/创新标签切换 -->
                 <div class="flex items-center gap-2 mb-6">
                     <button onclick="switchPatternTab('traditional')" id="tabTraditional" class="pattern-tab-btn active px-6 py-2.5 rounded-full text-sm font-medium bg-dye text-white shadow-sm transition">
-                        <i class="fas fa-scroll mr-2"></i>传统纹样<span class="ml-1 opacity-70">458</span>
+                        <i class="fas fa-scroll mr-2"></i>传统纹样<span class="ml-1 opacity-70" data-stat-text="total" data-comma="1">2,889</span>
                     </button>
                     <button onclick="switchPatternTab('innovative')" id="tabInnovative" class="pattern-tab-btn px-6 py-2.5 rounded-full text-sm font-medium bg-white text-ink border border-gray-200 hover:bg-gray-50 transition">
                         <i class="fas fa-lightbulb mr-2"></i>创新纹样<span class="ml-1 opacity-70">30</span>
@@ -1057,7 +1053,7 @@
                 
                 <!-- 结果统计 -->
                 <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
-                    <p class="text-sm text-ink-light"><span id="resultCount">共 48 个深度录入 · 458 种授权</span></p>
+                    <p class="text-sm text-ink-light"><span id="resultCount">共 48 个深度录入 · 2,889 种收录</span></p>
                     <div class="flex gap-2 flex-wrap">
                         <button onclick="resetFilters()" class="px-3 py-1.5 rounded-lg text-sm text-ink-light hover:text-dye transition">
                             <i class="fas fa-redo mr-1"></i>重置
@@ -1066,7 +1062,7 @@
                             <i class="fas fa-download mr-1"></i>导出本页 24 张图
                         </button>
                         <button onclick="exportAllPagesAsZip()" class="px-3 py-1.5 rounded-lg text-sm border border-dye text-dye hover:bg-dye hover:text-white transition" title="把全部 48 个深度录入纹样卡片导出（约 60-100MB）">
-                            <i class="fas fa-box-archive mr-1"></i>导出全部 458 张
+                            <i class="fas fa-box-archive mr-1"></i>导出全部纹样
                         </button>
                     </div>
                 </div>
@@ -1212,7 +1208,7 @@
                         </div>
                         
                         <div class="text-center">
-                            <p id="aiChannelTip" class="text-sm text-ink-light mb-4">基于458种独家授权纹样基因训练</p>
+                            <p id="aiChannelTip" class="text-sm text-ink-light mb-4">基于 <span data-stat-text="total" data-comma="1">2,889</span> 种可溯源纹样基因训练</p>
                             <button onclick="downloadAi()" class="px-6 py-3 rounded-xl bg-gold text-white font-medium hover:bg-gold-light transition disabled:opacity-50 disabled:cursor-not-allowed" disabled id="aiDownloadBtn">
                                 <i class="fas fa-download mr-2"></i>下载图片
                             </button>
@@ -1429,7 +1425,7 @@
                                 <i class="fas fa-palette text-xl text-dye"></i>
                             </div>
                             <div>
-                                <div class="text-2xl font-bold text-dye">458</div>
+                                <div class="text-2xl font-bold text-dye" data-stat-text="total" data-comma="1">2,889</div>
                                 <div class="text-xs text-ink-light">纹样总数</div>
                             </div>
                         </div>
@@ -1451,7 +1447,7 @@
                                 <i class="fas fa-certificate text-xl text-gold"></i>
                             </div>
                             <div>
-                                <div class="text-2xl font-bold text-gold">15</div>
+                                <div class="text-2xl font-bold text-gold" data-stat-text="copyrightDone">3</div>
                                 <div class="text-xs text-ink-light">版权登记</div>
                             </div>
                         </div>
@@ -1476,7 +1472,7 @@
                                 <i class="fas fa-globe-asia text-xl text-purple-600"></i>
                             </div>
                             <div>
-                                <div class="text-2xl font-bold text-purple-600">47</div>
+                                <div class="text-2xl font-bold text-purple-600" data-stat-text="ethnicTotal">47</div>
                                 <div class="text-xs text-ink-light">覆盖民族</div>
                             </div>
                         </div>
@@ -1892,7 +1888,7 @@
                                 </div>
                                 <h3 class="font-serif font-bold text-lg text-dye mb-2">张婷婷</h3>
                                 <p class="text-sm text-ink-light mb-3">贵阳市市级非遗豆染技艺传承人</p>
-                                <p class="text-sm text-ink mb-3">从事豆染技艺15年，创作了数百幅豆染作品。她复原了多幅失传的苗族古纹样，458种纹样中127种仅她会做。她的作品融合了传统苗族纹样与现代审美，让古老的豆染技艺焕发新生。</p>
+                                <p class="text-sm text-ink mb-3">从事豆染技艺15年，创作了数百幅豆染作品。她复原了多幅失传的苗族古纹样，<span data-stat-text="total" data-comma="1">2,889</span> 种纹样中 127 种仅她会做。她的作品融合了传统苗族纹样与现代审美，让古老的豆染技艺焕发新生。</p>
                                 <button onclick="showToast('查看完整故事')" class="text-sm text-dye hover:text-dye-dark font-medium">
                                     阅读全文 <i class="fas fa-arrow-right ml-1"></i>
                                 </button>
@@ -3159,7 +3155,7 @@
                             <i class="fas fa-palette text-white text-xl"></i>
                         </div>
                         <h3 class="text-lg font-bold text-ink mb-2">纹样素材包</h3>
-                        <p class="text-ink-light text-sm mb-4">458种独家授权豆染纹样高清矢量图，覆盖黔东南8个核心产地与全国47个民族，PNG+SVG双格式</p>
+                        <p class="text-ink-light text-sm mb-4">2,889 种可溯源豆染纹样高清矢量图，覆盖黔东南 8 个核心产地与全国 47 个民族，PNG+SVG双格式</p>
                         <div class="flex items-center justify-between">
                             <span class="text-xs text-ink-light">ZIP · 256MB</span>
                             <button onclick="showToast('素材包准备中，请联系客服获取')" class="btn-outline text-sm px-4 py-2">下载</button>
@@ -3219,7 +3215,7 @@
                             <i class="fas fa-chart-bar text-white text-xl"></i>
                         </div>
                         <h3 class="text-lg font-bold text-ink mb-2">纹样数据报告</h3>
-                        <p class="text-ink-light text-sm mb-4">458条独家授权数据 + 濒危纹样分布 + 市场趋势分析</p>
+                        <p class="text-ink-light text-sm mb-4">2,889 条可溯源数据 + 濒危纹样分布 + 市场趋势分析</p>
                         <div class="flex items-center justify-between">
                             <span class="text-xs text-ink-light">PDF · 8MB</span>
                             <button onclick="showToast('数据报告准备中，请联系客服获取')" class="btn-outline text-sm px-4 py-2">下载</button>
@@ -4537,19 +4533,50 @@
         document.getElementById('mobileMenu').classList.toggle('hidden');
     }
     
-    // ==================== 首页计数器 ====================
+    // ==================== 首页数字：以数据库为准 ====================
+    // ★ 这里原来硬编码「收录数 / 民族数 / 濒危率」三个数字，与库漂移了好几轮（库内是 2889 条 /
+    //   47 民族 / 227 濒危 = 7.9%）。现在数字由服务端注入的 meta.stats 渲染，
+    //   HTML 里只保留一份静态兜底值（注入失败时用）。
+    // ★ strict 口径下 patternData 只有可见集，meta.count 是 2228 而非 2889；
+    //   首页要展示「档案体量」，所以取 meta.stats 的全库口径，另用小字标注已开放数。
+    function applyPatternStats() {
+        var meta = (window.__PATTERN_META__ || {});
+        var st = meta.stats || {};
+        function comma(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+        function fmt(v, el) {
+            var fixed = el.dataset.fixed ? parseInt(el.dataset.fixed, 10) : 0;
+            var s = fixed ? Number(v).toFixed(fixed) : String(v);
+            return el.dataset.comma ? comma(s) : s;
+        }
+        document.querySelectorAll('[data-stat-text]').forEach(function (el) {
+            var v = st[el.dataset.statText];
+            if (v === null || v === undefined) return;   // 注入失败：保留静态兜底
+            el.textContent = fmt(v, el);
+        });
+        document.querySelectorAll('[data-stat]').forEach(function (el) {
+            var v = st[el.dataset.stat];
+            if (v === null || v === undefined) return;
+            el.dataset.target = v;
+        });
+    }
+
     function initCounters() {
         document.querySelectorAll('.stats-number').forEach(el => {
-            const target = parseInt(el.dataset.target);
+            // ★ parseFloat：濒危率是 7.9，parseInt 会变成 7 而丢一位小数
+            const target = parseFloat(el.dataset.target);
+            if (!isFinite(target) || target <= 0) return;
+            const suffix = el.dataset.suffix || '';     // 百分比后缀由 data-suffix 给
+            const decimals = (String(target).split('.')[1] || '').length;
+            if (el._counterTimer) clearInterval(el._counterTimer);
             let current = 0;
             const step = target / 60;
-            const timer = setInterval(() => {
+            el._counterTimer = setInterval(() => {
                 current += step;
                 if (current >= target) {
-                    el.textContent = target + (el.dataset.target === '34' ? '%' : '');
-                    clearInterval(timer);
+                    el.textContent = target.toFixed(decimals) + suffix;
+                    clearInterval(el._counterTimer);
                 } else {
-                    el.textContent = Math.floor(current);
+                    el.textContent = decimals ? current.toFixed(decimals) : Math.floor(current);
                 }
             }, 25);
         });
@@ -4890,7 +4917,7 @@ function renderPatterns() {
             </div>
             <div class="flex-1">
                 <h4 class="font-medium text-amber-900 text-sm mb-1.5">三段式纹样基因档案（采集中）</h4>
-                <p class="text-xs text-amber-800 leading-relaxed mb-2">${escapeHtml((p.cultural_origin || '').split('。')[0] || '本纹样属于黔东南 8 个豆染核心产地独家授权纹样（共 458 种）之一，由贵州人文科技学院素染新章团队 2024 年田野采集中获得。')}</p>
+                <p class="text-xs text-amber-800 leading-relaxed mb-2">${escapeHtml((p.cultural_origin || '').split('。')[0] || '本纹样属于黔东南 8 个豆染核心产地实地采集纹样（共 2,889 种）之一，由贵州人文科技学院素染新章团队 2024 年田野采集中获得。')}</p>
                 <div class="flex items-center gap-3 text-[11px] text-amber-700">
                     <span><i class="fas fa-calendar-check mr-1"></i>计划完成：2026.7-2026.8</span>
                     <span><i class="fas fa-users mr-1"></i>团队赴黔东南采访</span>
@@ -5200,7 +5227,7 @@ function renderPatterns() {
             if (st.count) {
                 const tip = document.getElementById('aiChannelTip');
                 if (tip) tip.textContent = '基于 ' + st.count + ' 种田野采集纹样 · 覆盖 '
-                    + st.ethnicCount + ' 个民族·独家授权';
+                    + st.ethnicCount + ' 个民族·来源可溯';
             }
         }).catch(function () { /* 接口不可达：保留静态兜底选项 */ })
           .then(function () {
@@ -5883,7 +5910,7 @@ function renderPatterns() {
             preview.style.background = 'linear-gradient(135deg, ' + selectedAiColor + ', ' + PatternRenderer.lighten(selectedAiColor, 30) + ')';
         }
         function setFallback(msg, toastMsg) {
-            preview.innerHTML = '<div class="text-center text-white"><i class="fas fa-exclamation-triangle text-5xl mb-4"></i><p class="font-serif text-xl">AI衍生纹样</p><p class="text-sm opacity-80 mt-2">基于458种授权纹样基因生成</p><p class="text-xs opacity-60 mt-2">' + escapeHtml(msg) + '</p></div>';
+            preview.innerHTML = '<div class="text-center text-white"><i class="fas fa-exclamation-triangle text-5xl mb-4"></i><p class="font-serif text-xl">AI衍生纹样</p><p class="text-sm opacity-80 mt-2">基于 <span data-stat-text="total" data-comma="1">2,889</span> 种可溯源纹样基因生成</p><p class="text-xs opacity-60 mt-2">' + escapeHtml(msg) + '</p></div>';
             preview.style.background = 'linear-gradient(135deg, ' + selectedAiColor + ', ' + PatternRenderer.lighten(selectedAiColor, 30) + ')';
             if (toastMsg) showToast(toastMsg);
         }
@@ -7271,6 +7298,8 @@ function renderPatterns() {
     }
 
     window.onload = function() {
+        // 数字以库为准：先写 data-target，再跑滚动动画
+        applyPatternStats();
         initCounters();
         initHeroCanvas();
         // ★ 先建筛选器，再渲染：民族/分类按钮由 patternData 动态生成，
@@ -7791,7 +7820,7 @@ function exportCurrentPageAsZip() {
 
 async function exportAllPagesAsZip() {
     if (!confirm('将导出全部 48 个深度录入纹样卡片（约 60-100MB），可能需要 1-2 分钟。\n继续吗？')) return;
-    showToast('开始导出全部 458 张，请稍候…');
+    showToast('开始导出全部纹样，请稍候…');
     const zip = new JSZip();
     const folder = zip.folder('素染新章_全部纹样_' + new Date().toISOString().slice(0,10));
     let ok = 0, fail = 0;
@@ -7909,5 +7938,24 @@ document.addEventListener('DOMContentLoaded', function () {
 <script src="js/pattern-library.js?v=20261107"></script>
 <!-- 3D 刻板工坊：真实 WebGL 引擎（本地依赖，不依赖 CDN） -->
 <script type="module" src="js/print3d-studio.js"></script>
+<!-- 管理员后台深链：/?pattern=ID 自动进入纹样库并打开详情 -->
+<script>
+(function () {
+  function openFromQuery() {
+    var raw = new URLSearchParams(window.location.search).get('pattern');
+    var id = parseInt(raw, 10);
+    if (!id) return;
+    if (typeof window.navigateTo === 'function') window.navigateTo('patterns', null);
+    setTimeout(function () {
+      if (typeof window.showPatternDetail === 'function') window.showPatternDetail(id);
+    }, 350);
+  }
+  if (document.readyState === 'complete' || document.readyState === 'interactive') {
+    setTimeout(openFromQuery, 300);
+  } else {
+    window.addEventListener('load', function () { setTimeout(openFromQuery, 300); });
+  }
+})();
+</script>
 </body>
 </html>

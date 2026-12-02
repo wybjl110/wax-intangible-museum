@@ -1,0 +1,1716 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>素染新章 · 管理员纹样治理后台</title>
+<script src="js/chart.umd.min.js"></script>
+<style>
+  :root{
+    --ink:#1B2A4A; --dye:#B8423A; --dye-soft:#F6E7E4; --indigo:#2E4A7D;
+    --line:#E6E1DA; --bg:#FBF9F6; --paper:#FFFFFF; --muted:#7A8699;
+    --ok:#2F7D5B; --warn:#B8862A; --err:#B8423A;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+  header{background:var(--paper);border-bottom:1px solid var(--line);padding:14px 28px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10;gap:16px}
+  .brand{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:700}
+  .brand .seal{width:34px;height:34px;border-radius:8px;background:var(--dye);color:#fff;display:grid;place-items:center;font-size:15px;letter-spacing:1px}
+  .brand small{font-weight:400;color:var(--muted);font-size:12px}
+  .head-right{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .who{font-size:13px;color:var(--muted);text-align:right}
+  .who b{color:var(--ink)}
+  .back,.btn.ghost{color:var(--indigo);text-decoration:none;font-size:13px;border:1px solid var(--line);padding:7px 14px;border-radius:8px;background:#fff;cursor:pointer}
+  .back:hover,.btn.ghost:hover{border-color:var(--indigo)}
+  .wrap{max-width:1240px;margin:0 auto;padding:24px 28px 60px}
+  .session-bar{background:#F3F0EB;border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:12.5px;color:var(--muted);margin-bottom:18px}
+  .session-bar summary{cursor:pointer;color:var(--indigo)}
+  .session-bar code{margin-right:6px}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}
+  .tab{padding:9px 18px;border:1px solid var(--line);background:var(--paper);border-radius:999px;cursor:pointer;font-size:14px;color:var(--ink)}
+  .tab.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .panel{display:none}.panel.active{display:block}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:18px;box-shadow:0 2px 10px rgba(27,42,74,.03)}
+  .card h2{font-size:16px;margin-bottom:4px;display:flex;align-items:center;gap:8px}
+  .card h2 .bar{width:4px;height:16px;background:var(--dye);border-radius:2px}
+  .card p.sub{color:var(--muted);font-size:12.5px;margin-bottom:16px}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+  .field{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--muted)}
+  .field input,.field select,.field textarea{padding:9px 11px;border:1px solid var(--line);border-radius:8px;font-size:14px;color:var(--ink);background:#fff;min-width:180px;font-family:inherit}
+  .field textarea{min-height:88px;resize:vertical;min-width:320px;line-height:1.5}
+  .btn{padding:9px 18px;border:none;border-radius:8px;background:var(--ink);color:#fff;font-size:14px;cursor:pointer}
+  .btn:hover{opacity:.9}.btn.primary{background:var(--dye)}.btn.danger{background:#fff;color:var(--err);border:1px solid #E9C6C2}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:18px}
+  .stat{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .stat .n{font-size:28px;font-weight:700;color:var(--indigo)}
+  .stat .l{font-size:12px;color:var(--muted);margin-top:2px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px;background:#FAF8F5}
+  tr:hover td{background:#FCFAF7}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600}
+  .pill.archived,.pill.ok{background:#E7F3EC;color:var(--ok)}
+  .pill.rejected{background:var(--dye-soft);color:var(--err)}
+  .pill.manual{background:#FBF1DA;color:var(--warn)}
+  .pill.auto{background:#E9EFF8;color:var(--indigo)}
+  .pill.pending{background:#F0EEEA;color:var(--muted)}
+  .msg{padding:11px 14px;border-radius:8px;font-size:13px;margin-bottom:14px;display:none}
+  .msg.show{display:block}.msg.ok{background:#E7F3EC;color:var(--ok)}.msg.err{background:var(--dye-soft);color:var(--err)}
+  .kv{font-size:12.5px;color:var(--muted)}.kv b{color:var(--ink);font-weight:600}
+  .doubt{background:#FBF1DA;border-left:3px solid var(--warn);padding:8px 12px;border-radius:6px;font-size:12.5px;margin-top:6px}
+  .empty{text-align:center;color:var(--muted);padding:36px 0;font-size:13px}
+  .flow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:16px}
+  .flow span{padding:5px 11px;border-radius:6px;background:#F3F0EB}.flow i{font-style:normal;color:var(--dye)}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  code{background:#F3F0EB;padding:1px 5px;border-radius:4px;font-size:12px}
+  .asset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .asset-card{background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;position:relative}
+  .asset-card img{width:100%;height:130px;object-fit:cover;display:block;background:#F3F0EB}
+  .asset-card .meta{padding:7px 9px;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .asset-card .badge{position:absolute;top:6px;left:6px;font-size:10px;padding:2px 7px;border-radius:999px;color:#fff;background:rgba(27,42,74,.78)}
+  .asset-card .badge.out{background:rgba(184,134,42,.9)}
+  .edit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:10px}
+  .edit-grid .wide{grid-column:1/-1}
+  .diff{font-size:12px;color:var(--muted);word-break:break-all}
+  .diff del{color:var(--err)}.diff ins{color:var(--ok);text-decoration:none}
+  .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(135deg,#FBF9F6,#F0EEE8)}
+  .login-card{width:min(520px,100%);background:#fff;border:1px solid var(--line);border-radius:16px;padding:30px 32px;box-shadow:0 18px 50px rgba(27,42,74,.10)}
+  .login-card .seal{width:44px;height:44px;border-radius:10px;background:var(--dye);color:#fff;display:grid;place-items:center;font-weight:700;letter-spacing:1px;margin-bottom:16px}
+  .login-card h1{font-size:21px;margin-bottom:6px}
+  .login-card p{font-size:12.5px;color:var(--muted);margin-bottom:20px}
+  .login-card .field{margin-bottom:14px}
+  .login-card input{width:100%}
+  .login-tip{margin-top:14px;font-size:12px;color:var(--muted);line-height:1.7}
+  .lock{font-size:12px;color:var(--err);margin-top:10px;display:none}
+  @media(max-width:720px){header{padding:12px 16px}.wrap{padding:18px 14px 40px}.field input,.field select{min-width:100%}.edit-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- 管理员登录 -->
+<div id="loginScreen" class="login-wrap">
+  <div class="login-card">
+    <div class="seal">素染</div>
+    <h1>管理员纹样治理后台</h1>
+    <p>本页不再以演示模式开放，需通过现有管理员体系登录。令牌与 Gate Key 仅保存在当前页面内存中，刷新后需重新登录。</p>
+    <div id="loginMsg" class="msg"></div>
+    <label class="field">管理入口路径<input id="admBase" placeholder="/_adm_srxz_xxxxxx" autocomplete="off" spellcheck="false"></label>
+    <label class="field">二次密钥 Gate Key<input id="admGate" type="password" placeholder="srxz-gate-xxxx-xxxx-xxxx" autocomplete="off" spellcheck="false"></label>
+    <label class="field">管理员账号<input id="admUser" placeholder="账号名" autocomplete="username"></label>
+    <label class="field">密码<input id="admPass" type="password" placeholder="登录密码" autocomplete="current-password"></label>
+    <div id="mfaBox" style="display:none">
+      <label class="field">动态验证码 / 恢复码<input id="admMfa" placeholder="验证器 6 位码" autocomplete="one-time-code"></label>
+    </div>
+    <button class="btn primary" id="btnLogin" style="width:100%">登录管理后台</button>
+    <div id="loginLock" class="lock"></div>
+    <div class="login-tip">
+      两项已固定，出处见 <code>admin/admin-entry.csv</code>；也可在项目根执行
+      <code>python -m admin.cli show-entry</code> 打印。<br>
+      本页不硬编码任何密钥，令牌仅存内存；普通用户令牌无法通过此入口。
+    </div>
+  </div>
+</div>
+
+<!-- 后台主体 -->
+<div id="app" style="display:none">
+<header>
+  <div class="brand"><span class="seal">素染</span><div>管理员纹样治理后台<br><small>修改任务 · 人工核验 · 归档入库 · 权限可扩展</small></div></div>
+  <div class="head-right">
+    <div class="who" id="who">未登录</div>
+    <button class="btn ghost" id="btnLogout">退出登录</button>
+    <a class="back" href="/">← 返回纹样库主站</a>
+  </div>
+</header>
+<div class="wrap">
+  <div class="flow">
+    <span>① 管理员登录</span><i>→</i><span>② 修改已有纹样</span><i>→</i><span>③ 人工核验新素材</span><i>→</i><span>④ 归档进 index 纹样库</span><i>→</i><span>⑤ 主站检索</span>
+  </div>
+  <div class="session-bar">
+    <div id="sessionLine">正在读取会话…</div>
+    <details style="margin-top:6px"><summary>当前权限点（用于后续扩展）</summary><div id="permBox" style="margin-top:6px"></div></details>
+  </div>
+  <div class="tabs">
+    <button class="tab active" data-panel="dash" data-perm="pattern.govern.view">概览看板</button>
+    <button class="tab" data-panel="patterns" data-perm="pattern.govern.edit">纹样修改</button>
+    <button class="tab" data-panel="review" data-perm="pattern.govern.review">人工核验</button>
+    <button class="tab" data-panel="collect" data-perm="pattern.govern.collect">采集与补充</button>
+    <button class="tab" data-panel="archive" data-perm="pattern.govern.archive">归档与回滚</button>
+    <button class="tab" data-panel="items" data-perm="pattern.govern.collect">采集记录</button>
+    <button class="tab" data-panel="al" data-perm="pattern.govern.review">主动学习飞轮</button>
+    <button class="tab" data-panel="assets" data-perm="pattern.govern.view">统一素材库</button>
+    <button class="tab" data-panel="gene" data-perm="pattern.govern.view">纹样基因库</button>
+    <button class="tab" data-panel="assist" data-perm="pattern.govern.view">修复与合规</button>
+  </div>
+  <div id="msg" class="msg"></div>
+
+  <!-- 概览 -->
+  <section class="panel active" data-panel="dash">
+    <div class="stats" id="statCards"></div>
+    <div class="card">
+      <h2><span class="bar"></span>管理员后台说明</h2>
+      <p class="sub">本页已接入现有管理员账号体系：隐形路径 + Gate Key + 独立 JWT + RBAC。所有写操作写入只增不删的审计日志。</p>
+      <table><tbody>
+        <tr><th>正式区口径</th><td>可查看全库 <b id="dashTotal">—</b> 条，其中公开 <b id="dashVisible">—</b> 条、隐藏 <b id="dashHidden">—</b> 条。历史数据不因后台操作而位移。</td></tr>
+        <tr><th>修改任务</th><td>白名单字段可改：<code>id / source_hash / created_at / 拼音列</code> 由系统维护；名称变更同步拼音，features 变更同步标签。</td></tr>
+        <tr><th>人工核验</th><td>专门服务新素材进入 index 纹样库前的终裁；通过后由归档器按批次写入正式区。</td></tr>
+        <tr><th>采集脱敏</th><td>快照与结构化字段<b>入库前脱敏</b>，手机号/身份证/邮箱/地址等原文不落库；命中类型与盐化指纹回流 R7，仍会硬拒或转人工。</td></tr>
+        <tr><th>网站适配</th><td>显式选择器 → JSON-LD / OpenGraph / meta → 中文标签启发式；动态渲染页与低置信字段转人工，不伪造抽取结果。</td></tr>
+        <tr><th>权限扩展</th><td>细粒度权限点：<code>pattern.govern.view / collect / review / edit / archive / assets</code>；新增点只需在管理端 RBAC 注册后分配角色。</td></tr>
+        <tr><th>存储后端</th><td id="backendInfo">—</td></tr>
+      </tbody></table>
+      <div class="row" style="margin-top:14px">
+        <button class="btn ghost" id="btnScrub">存量脱敏预演</button>
+        <button class="btn danger" id="btnScrubApply" style="display:none">确认执行脱敏</button>
+        <span class="kv" id="scrubHint">先预演，确认后再写库；只处理采集区快照与结构化字段。</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 纹样修改 -->
+  <section class="panel" data-panel="patterns">
+    <div class="card">
+      <h2><span class="bar"></span>查找正式区纹样</h2>
+      <p class="sub">这里直接操作 index 纹样库的 <code>pattern</code> 表。默认显示全库，含隐藏记录；修改理由必填并写入审计。</p>
+      <div class="row">
+        <label class="field" style="flex:1;min-width:260px">关键词<input id="patKeyword" placeholder="纹样名 / 民族 / 地区 / 描述"></label>
+        <label class="field">民族<input id="patEthnic" placeholder="如：苗族"></label>
+        <label class="field">状态<select id="patDisplay"><option value="">全部</option><option value="1">公开</option><option value="0">隐藏</option></select></label>
+        <button class="btn" id="btnPatSearch">查询</button>
+      </div>
+    </div>
+    <div class="card">
+      <div id="patList"></div>
+      <div id="patPager" class="kv" style="margin-top:12px"></div>
+    </div>
+    <div class="card" id="patEditCard" style="display:none">
+      <h2><span class="bar"></span>修改纹样 <span id="patEditId" class="kv"></span></h2>
+      <p class="sub">只提交实际变更的字段；<b>修改理由</b>会与前后值一起写入管理端审计日志。</p>
+      <div id="patEditForm"></div>
+      <div class="row" style="margin-top:16px">
+        <label class="field" style="flex:1;min-width:280px">修改理由<input id="patReason" placeholder="例如：依据传承人反馈更正民族与地区"></label>
+        <button class="btn primary" id="btnPatSave">保存修改</button>
+        <button class="btn ghost" id="btnPatClose">收起编辑</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 人工核验 -->
+  <section class="panel" data-panel="review">
+    <div class="card">
+      <h2><span class="bar"></span>待核验队列</h2>
+      <p class="sub">队列按主动学习不确定性、优先级、AI 分排序。核验通过后的记录由归档器统一写入 index 纹样库。</p>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn ghost" id="btnRefreshQueue">刷新队列</button>
+        <button class="btn" id="btnReviewRun">运行规则 + AI 核验</button>
+      </div>
+      <div id="queueBox"></div>
+    </div>
+    <div class="card" id="detailCard" style="display:none">
+      <h2><span class="bar"></span>单条核验详情 <span id="detailId" class="kv"></span></h2>
+      <div id="detailBox"></div>
+    </div>
+  </section>
+
+  <!-- 采集 -->
+  <section class="panel" data-panel="collect">
+    <div class="card">
+      <h2><span class="bar"></span>一键跑通：采集 → 核验 → 待归档</h2>
+      <p class="sub">
+        把「采完忘了核验、核验完忘了归档」这类断点收进一次调用。
+        只核验<b>本次采集</b>产生的条目，不会顺手处理历史遗留的待核验记录。
+        <b>默认停在「待归档」</b>：AI≥85 只代表通过智能核验，不等于可以自动进正式区。
+      </p>
+      <div class="row">
+        <label class="field">源站<select id="pipeSource" style="min-width:180px"></select></label>
+        <label class="field">条数上限<input id="pipeLimit" type="number" value="20" style="min-width:100px"></label>
+        <label class="field" style="display:inline-flex;align-items:center;gap:6px;margin-top:22px">
+          <input type="checkbox" id="pipeAutoArchive"> 采完自动归档
+        </label>
+        <button class="btn primary" id="btnPipeline">开始跑通</button>
+      </div>
+      <div class="kv" id="pipeHint">自动归档需要「归档」权限；没有该权限时只能跑到待归档。</div>
+      <div id="pipeBox" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>运行采集任务</h2>
+      <p class="sub">示例源站 <code>demo_src</code> 不联网，读取内置样本；真实源站仍受 robots、限速、配额、熔断约束。</p>
+      <div class="row">
+        <label class="field">源站<select id="colSource" style="min-width:180px"><option value="demo_src">demo_src</option></select></label>
+        <label class="field">数据来源<select id="colSample"><option value="demo_patterns.json">内置样本（仅演示，不联网）</option><option value="">真实抓取（走 robots/限速/配额）</option></select></label>
+        <label class="field">条数上限<input id="colLimit" type="number" value="20" style="min-width:100px"></label>
+        <button class="btn primary" id="btnCollect">开始采集</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>多源批量采集（分页 / 增量 / 断点续采）</h2>
+      <p class="sub">按顺序逐源抓取，单源失败只跳过不中断整批；每源仍受 robots、单站限速、单站日配额、全局日配额与熔断约束。<b>脱敏在入库前强制生效，批量路径无法绕过。</b></p>
+      <div class="row">
+        <label class="field">条数上限/源<input id="batchLimit" type="number" value="20" style="min-width:110px"></label>
+        <label class="field">最多翻页<input id="batchPages" type="number" value="1" style="min-width:100px"></label>
+        <label class="field">增量策略<select id="batchIncremental">
+          <option value="skip_existing">跳过已采（默认）</option>
+          <option value="recheck">重取比对（内容变化才升版本）</option>
+        </select></label>
+        <button class="btn ghost" id="btnBatchAll">全选源站</button>
+        <button class="btn primary" id="btnBatchCollect">开始批量采集</button>
+      </div>
+      <div id="batchSources" style="margin-top:12px"></div>
+      <div id="batchResult" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>采集任务与断点续采</h2>
+      <p class="sub">配额用尽或连续 403/429 熔断时任务转为「暂停」，游标保留在任务里，次日可原样续采，不重采已完成 URL。</p>
+      <div class="row">
+        <button class="btn ghost" id="btnReloadTasks">刷新任务与配额</button>
+        <span class="kv" id="quotaBox"></span>
+      </div>
+      <div id="taskBox" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>已配置源站</h2>
+      <p class="sub">「体检」会在采集前把阻塞项（配额/熔断/配置）与提示一次列出，结果就近显示在表格下方。</p>
+      <div id="sourceBox"></div>
+      <div id="pfBox" style="margin-top:14px"></div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>站点智能发现<span class="kv" style="margin-left:8px">只出候选，不自动采集</span></h2>
+      <p class="sub">
+        <b>sitemap</b>：读 robots 里的 <code>Sitemap:</code> 指令，没有就退到 <code>/sitemap.xml</code>（站点主动发布，最合规）；
+        <b>栏目</b>：从页面链接按路径前缀聚类，找出「同一前缀下挂了很多子链接」的候选；
+        <b>下一页</b>：预览 <code>auto</code> 分页在这一页会怎么走，用来定位翻页断点。
+        三者都<b>只产出候选</b>，要采哪些必须由人确认后填进「入口列表」再保存 —— 采集范围不会被自动放大。
+        预览取页同样过 URL 守卫 / robots / 限速，但不写采集条目、不占日配额。
+      </p>
+      <div class="row">
+        <label class="field">源站<select id="discSource" style="min-width:180px"></select></label>
+        <label class="field" style="flex:1;min-width:260px">探测页面<input id="discUrl" placeholder="留空用源站起始 URL（栏目 / 下一页用）"></label>
+        <button class="btn ghost" id="btnDiscSitemap">发现 sitemap</button>
+        <button class="btn ghost" id="btnDiscLists">发现栏目</button>
+        <button class="btn ghost" id="btnDiscNext">预览下一页</button>
+      </div>
+      <div id="discBox" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>改版感知</h2>
+      <p class="sub">
+        改版最危险的地方是<b>采集器不报错</b>：照样 HTTP 200、照样入库，只是字段变空或错位，
+        等人工翻记录才发现时已经攒了几百条垃圾。这里按已落库的解析元数据反推「选择器还灵不灵」，
+        <b>不会自动改你的选择器</b>（自动改写会造成「看着正常、字段全错」的静默污染），只告诉你该去看哪条快照。
+      </p>
+      <div class="row">
+        <button class="btn ghost" id="btnHealthAll">检查全站</button>
+        <label class="field">单源深查<select id="healthSource" style="min-width:180px"></select></label>
+        <label class="field">取样条数<input id="healthWindow" type="number" value="60" style="min-width:90px"></label>
+        <button class="btn" id="btnHealthOne">查看该源告警</button>
+      </div>
+      <div id="healthBox" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>源站适配配置</h2>
+      <p class="sub">不同网站结构差异大：优先用显式选择器；留空则走 JSON-LD / OpenGraph / meta / 中文标签的自适应回退。<b>选择器只做字段映射，不执行脚本。</b></p>
+      <div class="row">
+        <label class="field">源站编码<input id="srcCode" placeholder="如 museum_01"></label>
+        <label class="field">名称<input id="srcName" placeholder="如 某非遗馆"></label>
+        <label class="field" style="flex:1;min-width:240px">起始 URL<input id="srcBase" placeholder="https://example.org/"></label>
+        <label class="field">级别<select id="srcLevel"><option>L1</option><option>L2</option><option selected>L3</option><option>L4</option><option>L5</option></select></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="field">授权<select id="srcLicense"><option value="limited">limited</option><option value="public">public</option><option value="forbidden">forbidden</option></select></label>
+        <label class="field" style="flex:1;min-width:280px">授权依据<input id="srcNote" placeholder="声明原文 / 使用方式，不能编造"></label>
+        <label class="field">间隔下限<input id="srcMin" type="number" step="0.1" value="1.5" style="min-width:100px"></label>
+        <label class="field">间隔上限<input id="srcMax" type="number" step="0.1" value="3.0" style="min-width:100px"></label>
+        <label class="field">日配额<input id="srcQuota" type="number" value="500" style="min-width:100px"></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="field">适配模板<select id="srcTemplate"><option value="generic">通用自适应</option><option value="museum">博物馆/非遗站</option><option value="gallery">图片画廊</option><option value="article">文章/博客</option></select></label>
+        <button class="btn ghost" id="btnSrcTemplate">载入模板</button>
+        <button class="btn ghost" id="btnSrcNew">新建源站（清空）</button>
+        <button class="btn primary" id="btnSrcSave">保存源站配置</button>
+        <span class="kv" id="srcHint"></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="field">分页方式<select id="srcPagingKind">
+          <option value="none">不翻页</option><option value="query">查询参数 ?page=N</option>
+          <option value="path">路径 /page/N</option><option value="next">下一页链接</option>
+          <option value="auto">自动发现（rel=next → 文字 → 页码）</option></select></label>
+        <label class="field">页码参数<input id="srcPagingParam" value="page" style="min-width:110px"></label>
+        <label class="field">最多页数<input id="srcMaxPages" type="number" value="1" style="min-width:100px"></label>
+        <label class="field" style="flex:1;min-width:240px">URL 模板<input id="srcUrlTemplate" placeholder="https://x.org/list?page={page}"></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="field" style="flex:1;min-width:220px">下一页选择器<input id="srcNextSelector" placeholder="a.next / a[rel=next]（auto 模式可留空）"></label>
+        <label class="field">增量策略<select id="srcIncremental"><option value="skip_existing">skip_existing</option><option value="recheck">recheck</option></select></label>
+        <label class="field">增量参数<input id="srcSinceParam" placeholder="updated_after" style="min-width:150px"></label>
+        <label class="field" style="flex:1;min-width:240px">入口列表(逗号分隔)<input id="srcListUrls" placeholder="https://x.org/list, https://x.org/list2"></label>
+      </div>
+      <label class="field" style="margin-top:10px">field_map_json<textarea id="srcFieldMap" style="min-height:150px;font-family:ui-monospace,SFMono-Regular,monospace;font-size:12px">{"profile":"adaptive","fields":{}}</textarea></label>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>人工采集素材补充入库</h2>
+      <p class="sub">本地图片目录 + 来源清单。按原图路径与 SHA-256 三重幂等去重；已入库历史素材自动跳过。</p>
+      <div class="row">
+        <label class="field" style="flex:1;min-width:320px">本地素材根目录<input id="intakeRoot" value="D:\新建文件夹\Pattern Library"></label>
+        <label class="field">民族(逗号分隔)<input id="intakeEthnics" placeholder="白族,瑶族" style="min-width:160px"></label>
+        <label class="field">条数上限<input id="intakeLimit" type="number" value="20" style="min-width:90px"></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn ghost" id="btnIntakeScan">① 预演扫描</button>
+        <button class="btn primary" id="btnIntakeApply">② 送入采集区</button>
+        <span class="kv" id="intakeStatus"></span>
+      </div>
+      <div id="intakeResult" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <!-- 归档 -->
+  <section class="panel" data-panel="archive">
+    <div class="card">
+      <h2><span class="bar"></span>归档入库</h2>
+      <p class="sub">归档器是正式区唯一写入者，仅归档智能直通与人工通过的记录，写入前做 SHA-256 去重。</p>
+      <button class="btn primary" id="btnArchive">按批次归档</button>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>归档批次（可软删除回滚）</h2>
+      <div id="batchBox"></div>
+    </div>
+  </section>
+
+  <!-- 采集记录 -->
+  <section class="panel" data-panel="items">
+    <div class="card">
+      <h2><span class="bar"></span>采集区记录</h2>
+      <div class="row" style="margin-bottom:12px">
+        <label class="field">状态筛选<select id="itemStatus"><option value="">全部</option><option>parsed</option><option>manual_required</option><option>auto_passed</option><option>human_approved</option><option>archived</option><option>rule_rejected</option></select></label>
+        <button class="btn ghost" id="btnRefreshItems">刷新</button>
+      </div>
+      <div id="itemsBox"></div>
+    </div>
+  </section>
+
+  <!-- 主动学习 -->
+  <section class="panel" data-panel="al">
+    <div class="card">
+      <h2><span class="bar"></span>主动学习飞轮</h2>
+      <p class="sub">模型按不确定性挑最值得人工看的样本；每次人工终裁都会回流训练。依赖缺失如实降级，不编造指标。</p>
+      <div class="stats" id="alStats"></div>
+      <div class="row">
+        <button class="btn primary" id="btnAlTrain">训练模型</button>
+        <button class="btn ghost" id="btnAlRefresh">刷新状态</button>
+        <span class="kv" id="alHint"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>学习曲线（每次真实训练一个点）</h2>
+      <p class="sub" id="alCurveNote">样本不足时不训练、不编造曲线。</p>
+      <canvas id="alCurveChart" height="90"></canvas>
+    </div>
+    <div class="card"><div id="alQueueBox"></div></div>
+  </section>
+
+  <!-- 统一素材库 -->
+  <section class="panel" data-panel="assets">
+    <div class="card">
+      <h2><span class="bar"></span>统一素材库（文件留原地，只做索引）</h2>
+      <p class="sub">把分散在 pattern-library / batik-pattern / cultural-product 的图片统一登记、按民族归一分类；不搬动、不删除原图。</p>
+      <div class="stats" id="assetStats"></div>
+      <div class="row" style="margin-top:6px">
+        <button class="btn ghost" id="btnAssetRescan">重新扫描索引</button>
+        <span class="kv" id="assetHint"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>按民族分类浏览</h2>
+      <div class="row" style="margin-bottom:14px">
+        <label class="field">民族<select id="assetEthnic"><option value="">全部民族</option></select></label>
+        <label class="field">来源<select id="assetGroup"><option value="">全部来源</option><option>pattern-library</option><option>batik-pattern</option><option>cultural-product</option></select></label>
+        <label class="field">入库状态<select id="assetFormal"><option value="">全部</option><option value="1">已入库</option><option value="0">未入库</option></select></label>
+        <button class="btn ghost" id="btnAssetFilter">筛选</button>
+      </div>
+      <div id="assetGrid" class="asset-grid"></div>
+      <div id="assetPager" class="kv" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <!-- 纹样基因库（建库阶段） -->
+  <section class="panel" data-panel="gene">
+    <div class="card">
+      <h2><span class="bar"></span>三维标注覆盖率（工艺 × 母题 × 支系）</h2>
+      <p class="sub">分母为正式区全部纹样。红色条表示该维度在现有数据里<b>找不到依据</b>，不是待办没做 —— 不填，是因为填了就是编。</p>
+      <div id="geneBars" style="display:grid;gap:14px;margin-top:10px"><span class="kv">加载中…</span></div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>缺口成因</h2>
+      <div id="geneGaps" class="kv" style="line-height:2">加载中…</div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>词典与图谱</h2>
+      <div class="stats" id="geneStats"></div>
+      <p class="sub" style="margin-top:12px">规则预标写入的是 <b>draft</b>，不改变覆盖率、不进知识图谱；需人工复核置 reviewed 后才算数。</p>
+    </div>
+  </section>
+
+  <!-- 修复与合规（应用阶段） -->
+  <section class="panel" data-panel="assist">
+    <div class="card">
+      <h2><span class="bar"></span>残片识别（拿一块碎图找母题）</h2>
+      <p class="sub">按图像向量在库内找近邻、邻居投票定母题。<b>判定率低是常态</b>——残片信息量不够时，只给候选、不给结论。识别不了就说识别不了，不会凭空凑一个</p>
+      <div class="row" style="margin-bottom:12px">
+        <label class="field">残片图片<input type="file" id="rpFile" accept="image/png,image/jpeg,image/webp"></label>
+        <label class="field">判定档位<select id="rpProfile"></select></label>
+        <button class="btn primary" id="btnRpIdentify">识别</button>
+        <span class="kv" id="rpHint"></span>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <label class="field">限定民族（可选）<input id="rpFEth" placeholder="留空 = 全库"></label>
+        <label class="field">限定类别（可选）<input id="rpFCat" placeholder="如 图案纹"></label>
+        <label class="field">限定工艺（可选）<input id="rpFCraft" placeholder="如 蜡染"></label>
+      </div>
+      <div id="rpResult"><span class="kv">还没有识别过</span></div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>修复链各段可用性</h2>
+      <p class="sub">不可用的段直接写原因，不显示空结果让人误以为「查过了、没有」。</p>
+      <div id="rpStages">加载中…</div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>同母题变体</h2>
+      <p class="sub">排序依据是库内 <code>completeness</code>，接口原样带出，不做黑箱打分；两者都不填会报错，不返回「全库随机 N 条」冒充变体。</p>
+      <div class="row" style="margin-bottom:12px">
+        <label class="field">母题 L1（category）<input id="rpCat" placeholder="如 图案纹"></label>
+        <label class="field">母题 L2 编码<input id="rpMotif" placeholder="如 M_PLANT"></label>
+        <label class="field">条数<input id="rpLimit" value="12" style="min-width:90px"></label>
+        <button class="btn ghost" id="btnRpVariants">取变体</button>
+      </div>
+      <div id="rpVariants"></div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>对外文案合规自检</h2>
+      <p class="sub">检查的是<b>要发出去的话</b>，不是出图。规则清单与事实基线都由接口下发，前端不另抄一份；只有 block 会让检查不通过，warn/info 只提示。</p>
+      <div id="ccRules" class="kv" style="line-height:1.9;margin-bottom:14px">加载中…</div>
+      <label class="field" style="margin-bottom:12px">待检查文案<textarea id="ccText" placeholder="粘贴商城详情、公众号推文、方案里的表述…"></textarea></label>
+      <div class="row" style="margin-bottom:12px">
+        <label class="field">文中声称的民族（可选）<input id="ccEthnic" placeholder="如 苗族"></label>
+        <label class="field">点名纹样 ID（可选）<input id="ccPatternId" placeholder="如 713"></label>
+        <button class="btn primary" id="btnCcCheck">检查</button>
+        <span class="kv" id="ccHint"></span>
+      </div>
+      <div id="ccResult"></div>
+    </div>
+    <div class="card">
+      <h2><span class="bar"></span>事实基线</h2>
+      <p class="sub">下面的数字决定哪句话有据、哪句话没据。全部取自接口，页面不写死 —— 否则库里改了、页面还在说旧话。</p>
+      <div class="stats" id="ccFacts"></div>
+      <div class="kv" id="ccFactsNote" style="margin-top:12px;line-height:1.9"></div>
+    </div>
+  </section>
+</div>
+</div>
+
+<script>
+const STATE = {base:'', gate:'', token:'', user:null, perms:[], pendingTicket:'', mfa:false, patOffset:0, assetOffset:0, alChart:null, before:null, discUrls:[]};
+const STATUS_LABEL={pending:'待核验',fetched:'已抓取',parsed:'已解析',ai_scored:'已评分',auto_passed:'智能直通',manual_required:'待人工',human_approved:'人工通过',archived:'已归档',rule_rejected:'规则拒绝',failed:'失败'};
+const FIELD_LABEL={
+  name:'纹样名称',category:'类别',ethnicity:'民族',village:'村寨/支系',craft:'工艺',color:'色彩',
+  difficulty:'难度',price:'价格',description:'描述',meaning:'寓意',features:'特征标签(逗号分隔)',
+  blockchain:'区块链标识',copyright:'版权信息',collect_date:'采集日期',image:'图片路径',image_status:'图片状态',
+  region:'地区',completeness:'完整度',display:'公开状态',copywrite_status:'版权状态',
+  cultural_origin:'文化来源',modern_application:'现代应用',consumer_vision:'消费愿景',data_collection_code:'采集编号'
+};
+const LONG_FIELDS=new Set(['description','meaning','features','cultural_origin','modern_application','consumer_vision','blockchain','copyright']);
+const INT_FIELDS=new Set(['price','endangered','completeness','display']);
+
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?'':s).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]))}
+function showMsg(text,ok=true){const m=$('msg');m.textContent=text;m.className='msg show '+(ok?'ok':'err');setTimeout(()=>m.className='msg',6000)}
+function loginMsg(text,ok=false){const m=$('loginMsg');m.textContent=text;m.className='msg show '+(ok?'ok':'err')}
+function can(perm){return (STATE.perms||[]).includes('*')||(STATE.perms||[]).includes(perm)}
+function pill(s){const k=s==='archived'||s==='auto_passed'||s==='human_approved'?'archived':(s==='rule_rejected'||s==='rejected'?'rejected':(s==='manual_required'?'manual':'pending'));return `<span class="pill ${k}">${STATUS_LABEL[s]||esc(s)}</span>`}
+function normalizeBase(raw){
+  let v=(raw||'').trim(); if(!v)throw new Error('请填写管理入口路径');
+  const u=new URL(v,location.origin);
+  let path=u.pathname.replace(/\/+$/,'');
+  if(!path.startsWith('/'))path='/'+path;
+  return path;
+}
+function headers(extra={}){
+  const h={'X-Admin-Gate':STATE.gate,'Content-Type':'application/json',...extra};
+  if(STATE.token)h['Authorization']='Bearer '+STATE.token;
+  return h;
+}
+let authNotified=false;   // 401 只提示一次，避免并发请求把登录屏刷成"弹窗雨"
+async function refreshToken(){
+  if(!STATE.base||!STATE.gate)return false;
+  try{
+    const r=await fetch(STATE.base+'/api/refresh',{method:'POST',credentials:'same-origin',headers:headers()});
+    const j=await r.json();
+    if(r.ok&&j.code===200&&j.data&&j.data.accessToken){STATE.token=j.data.accessToken;return true}
+  }catch(e){}
+  return false;
+}
+async function api(path,opt={},retried=false){
+  try{
+    const r=await fetch(STATE.base+path,{credentials:'same-origin',...opt,headers:headers(opt.headers||{})});
+    const j=await r.json().catch(()=>({code:r.status,msg:'响应不是 JSON'}));
+    if(r.status===401&&STATE.token&&!retried){
+      if(await refreshToken())return api(path,opt,true);
+    }
+    if(r.status===401||r.status===404){
+      if(STATE.token&&!authNotified){authNotified=true;showLogin('登录已失效，或入口/Gate Key 不正确，请重新登录');}
+      throw new Error(j.msg||('HTTP '+r.status));
+    }
+    if(!r.ok||(j.code&&j.code!==200))throw new Error(j.msg||('HTTP '+r.status));
+    return j.data;
+  }catch(e){showMsg('请求失败：'+e.message,false);throw e}
+}
+
+function showLogin(tip){
+  STATE.token='';STATE.user=null;STATE.pendingTicket='';STATE.mfa=false;authNotified=false;
+  $('admPass').value='';$('admGate').value='';$('admMfa').value='';
+  $('mfaBox').style.display='none';$('btnLogin').textContent='登录管理后台';
+  $('app').style.display='none';$('loginScreen').style.display='grid';
+  if(tip)loginMsg(tip);
+}
+async function doLogin(){
+  try{
+    const base=normalizeBase($('admBase').value);
+    const gate=$('admGate').value.trim();
+    if(!gate)throw new Error('请填写 Gate Key');
+    STATE.base=base;STATE.gate=gate;
+    const h={'X-Admin-Gate':gate,'Content-Type':'application/json'};
+    let path='/api/login', body={username:$('admUser').value.trim(),password:$('admPass').value};
+    if(STATE.pendingTicket){
+      path='/api/login/mfa';
+      body={ticket:STATE.pendingTicket,code:$('admMfa').value.trim()};
+    }
+    const r=await fetch(base+path,{method:'POST',credentials:'same-origin',headers:h,body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>({code:r.status,msg:'响应不是 JSON'}));
+    if(!r.ok||j.code!==200)throw new Error(j.msg||('HTTP '+r.status));
+    const d=j.data;
+    if(d.stage==='mfa'){
+      STATE.pendingTicket=d.ticket;STATE.mfa=true;
+      $('mfaBox').style.display='block';$('btnLogin').textContent='提交 MFA 验证码';
+      loginMsg(d.message||'请输入动态验证码完成二次验证',true);$('admMfa').focus();return;
+    }
+    STATE.token=d.accessToken;STATE.perms=d.permissions||[];authNotified=false;
+    $('admPass').value='';$('admGate').value='';$('admMfa').value='';
+    enterApp();
+  }catch(e){loginMsg(e.message,false)}
+}
+function enterApp(){
+  STATE.pendingTicket='';STATE.mfa=false;
+  $('loginScreen').style.display='none';$('app').style.display='block';
+  applyTabs();loadSession();loadDash();loadSources();loadPatterns();loadQueue();
+}
+async function loadSession(){
+  try{
+    const s=await api('/api/governance/session');
+    STATE.user=s;STATE.perms=s.permissions||[];
+    $('who').innerHTML=`管理员：<b>${esc(s.realName||s.username)}</b> · ${esc(s.role||'—')}`;
+    $('sessionLine').innerHTML=`入口 <code>${esc(s.pathPrefix)}</code> · 角色 <b>${esc((s.roles||[]).join(', ')||'—')}</b> · 后端 <b>${esc(s.backend||'—')}</b> · 令牌仅存当前页面内存`;
+    $('permBox').innerHTML=(s.permissions||[]).map(p=>`<code>${esc(p)}</code>`).join('')||'无显式权限点';
+    applyTabs();
+  }catch(e){}
+}
+function applyTabs(){
+  document.querySelectorAll('.tab').forEach(t=>{
+    t.style.display=can(t.dataset.perm)?'':'none';
+  });
+  const scrub=$('btnScrub');
+  if(scrub)scrub.style.display=can('pattern.govern.desensitize')?'':'none';
+  if(!can('pattern.govern.desensitize'))$('btnScrubApply').style.display='none';
+  // 没有归档权限的账号不能勾「自动归档」——后端也会再拦一次
+  const pa=$('pipeAutoArchive');
+  if(pa&&!can('pattern.govern.archive')){pa.disabled=true;pa.checked=false;}
+
+  const active=document.querySelector('.tab.active');
+  if(active&&active.style.display==='none'){
+    const first=[...document.querySelectorAll('.tab')].find(t=>t.style.display!=='none');
+    if(first)first.click();
+  }
+  // 权限全空时页面会只剩标题，必须给出可操作的提示而不是白屏
+  const visible=[...document.querySelectorAll('.tab')].filter(t=>t.style.display!=='none');
+  let notice=document.getElementById('permNotice');
+  if(!visible.length){
+    if(!notice){
+      notice=document.createElement('div');
+      notice.id='permNotice';notice.className='doubt';
+      notice.style.margin='14px 0';
+      document.querySelector('.tabs').insertAdjacentElement('afterend',notice);
+    }
+    notice.style.display='';
+    notice.innerHTML='当前账号没有任何治理权限点（<code>pattern.govern.*</code>），各页签已隐藏。'
+      +'请联系超级管理员到「管理员 / 角色」给该账号分配 <b>biz_admin</b>（可写）或 <b>auditor</b>（只读）角色，'
+      +'然后重新登录（权限在登录时写入令牌）。';
+  }else if(notice){
+    notice.style.display='none';
+  }
+}
+async function logout(){
+  try{if(STATE.base&&STATE.gate)await fetch(STATE.base+'/api/logout',{method:'POST',credentials:'same-origin',headers:headers()})}catch(e){}
+  showLogin('已退出登录');
+}
+
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active');document.querySelector('.panel[data-panel="'+t.dataset.panel+'"]').classList.add('active');
+  ({dash:loadDash,patterns:loadPatterns,review:loadQueue,
+    collect:()=>{loadSources();loadTasks();loadHealth()},
+    archive:loadBatches,items:loadItems,al:loadAL,assets:loadAssets,gene:loadGene,
+    assist:loadAssist})[t.dataset.panel]?.();
+});
+$('btnLogin').onclick=doLogin;
+$('btnLogout').onclick=logout;
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&$('loginScreen').style.display!=='none')doLogin()});
+
+async function loadDash(){
+  try{
+    const d=await api('/api/governance/overview');
+    const f=d.formal||{};
+    $('dashTotal').textContent=f.total||0;$('dashVisible').textContent=f.visible||0;$('dashHidden').textContent=f.hidden||0;
+    $('backendInfo').textContent='MySQL/SQLite 双后端 · 当前：'+d.backend+' · 管理员鉴权强制开启';
+    const bys=d.items_by_status||{};
+    const cards=[['正式区总数',f.total||0],['公开纹样',f.visible||0],['隐藏纹样',f.hidden||0],
+      ['待人工核验',d.pending_review||0],['采集记录',Object.values(bys).reduce((a,b)=>a+b,0)],['归档批次',d.batch_count||0]];
+    $('statCards').innerHTML=cards.map(c=>`<div class="stat"><div class="n">${c[1]}</div><div class="l">${c[0]}</div></div>`).join('');
+  }catch(e){}
+}
+
+// ---------- 纹样基因库：三维覆盖率仪表 ----------
+// 口径全部来自后端 gene/stats 的 gaps 块，前端不做任何百分比二次加工，
+// 避免「仪表好看、后端口径不一致」这种最难查的偏差。
+async function loadGene(){
+  try{
+    const d=await api('/api/governance/gene/stats');
+    const g=d.gaps||{};const total=g.patterns||0;
+    if(!total){$('geneBars').innerHTML='<span class="kv">正式区暂无纹样</span>';return;}
+    const rows=[
+      ['工艺（craft 有值）',total-(g.craftUnknown||0),'依据：pattern.craft 字段本身'],
+      ['母题 L1（九大类）',g.motifLevel1||0,'依据：pattern.category，库内 100% 有值'],
+      ['母题 L2（具体母题）',g.motifLevel2||0,'依据：features 元素标签 / 文件名「X纹」/ 名称关键词'],
+      ['支系（已判定）',total-(g.branchPending||0),'依据：无 —— 产地字段只到省级且多为多省串'],
+      ['结构拆解',total-(g.structureMissing||0),'依据：无 —— 单元标准尚未制定'],
+      ['语义标注',total-(g.semanticMissing||0),'依据：无 —— 需文献与传承人口述']
+    ];
+    $('geneBars').innerHTML=rows.map(function(r){
+      const pct=Math.round(100*r[1]/total);
+      const color=pct>=80?'var(--ok)':(pct>=10?'var(--warn)':'var(--err)');
+      return '<div><div style="display:flex;justify-content:space-between;font-size:13px;color:var(--ink)">'
+        +'<span>'+r[0]+'</span><span><b>'+r[1]+'</b> / '+total+'（'+pct+'%）</span></div>'
+        +'<div style="height:6px;background:var(--line);border-radius:3px;margin:6px 0 5px">'
+        +'<div style="width:'+pct+'%;height:6px;border-radius:3px;background:'+color+'"></div></div>'
+        +'<div class="kv">'+r[2]+'</div></div>';
+    }).join('');
+    // 成因里的每个数字都取自后端 basis，HTML 里不写死——上一版把「709 条全是占位」
+    // 写进文案，实际是 56 条占位、653 条真实到县级，硬编码当场就说错了话。
+    const b=d.basis||{};
+    $('geneGaps').innerHTML=[
+      '工艺未标注 <b>'+(g.craftUnknown||0)+'</b> 条 —— features 里没有工艺标签（不是漏抽，正文是模板化文案），'
+        +'名称与特征里还能救回 <b>'+(b.craftRecoverable||0)+'</b> 条，剩下的没有依据',
+      '支系待定 <b>'+(g.branchPending||0)+'</b> 条 —— region 只有 <b>'+(b.regionValues||0)+'</b> 个取值，'
+        +'其中 <b>'+(b.regionMulti||0)+'</b> 条是「多省并列」的分布地而非归属地；'
+        +'village 有值 <b>'+(b.villageFilled||0)+'</b> 条，但 <b>'+(b.villagePlaceholder||0)+'</b> 条是「（待补：具体村寨）」占位、'
+        +'<b>'+(b.villageReal||0)+'</b> 条只到县级（'+ (b.villageDistinct||0) +' 个去重值）——县级地名属地理，不等于民族学支系',
+      '结构单元 <b>'+(d.structureUnits||0)+'</b> 条 —— 需先人工定义「单元标准」（对称性/几何参数/示例图），没有标准就无从拆解',
+      '语义标注 <b>'+(d.semanticRows||0)+'</b> 条 —— 文献引用与传承人口述属人工主导环节，采集侧产不出'
+    ].map(function(s){return '· '+s;}).join('<br>');
+    $('geneStats').innerHTML=[['母题词典',d.motifs],['支系词典',d.branches],['结构单元',d.structureUnits],
+      ['三维标注草稿',d.draftPatterns],['已审核纹样',d.reviewedPatterns],['图谱边',d.edges]]
+      .map(function(c){return '<div class="stat"><div class="n">'+(c[1]||0)+'</div><div class="l">'+c[0]+'</div></div>';}).join('');
+  }catch(e){$('geneBars').innerHTML='<span class="kv">读取失败：'+e.message+'</span>';}
+}
+
+// ---------- 修复与合规（应用阶段） ----------
+// ★ /api/compliance/* 与 /api/repair/* 挂在**应用根**，不在管理入口前缀下：
+//   它们的第一个用户是公网访客（残片识图、文案自检），与 /api/search/image 同一口径
+//   （限流 + cookie_auth=False，免疫 CSRF）。所以这里不能走 api() ——
+//   api() 会把 STATE.base 拼在前面，请求必然 404；也不该带 Gate/Bearer。
+async function pub(path,opt={}){
+  const r=await fetch(path,{credentials:'omit',...opt});
+  const j=await r.json().catch(()=>({code:r.status,msg:'响应不是 JSON'}));
+  if(!r.ok||(j.code&&j.code!==200))throw new Error(j.msg||('HTTP '+r.status));
+  return j.data;
+}
+
+const SEV_ORDER=[['block','必须改'],['warn','需人工确认'],['info','提示']];
+const SEV_TONE={block:'rejected',warn:'manual',info:'pending'};
+
+function sevGroup(fs){
+  return SEV_ORDER.map(function(s){
+    const list=fs.filter(function(f){return f.severity===s[0];});
+    if(!list.length)return '';
+    return '<div style="margin-top:14px"><span class="pill '+SEV_TONE[s[0]]+'">'+s[1]+'</span>'
+      +'<span class="kv" style="margin-left:8px">'+s[0]+'</span>'
+      +list.map(function(f){
+        return '<div style="padding:8px 0 8px 4px;border-bottom:1px solid var(--line)">'
+          +'<b>'+esc(f.rule)+'</b> · '+esc(f.title||'')
+          +'<div style="font-size:13px;color:var(--ink);margin-top:4px;line-height:1.7">'+esc(f.message)+'</div>'
+          +(f.evidence?'<div class="kv" style="margin-top:3px">依据：'+esc(f.evidence)+'</div>':'')
+          +'</div>';
+      }).join('')+'</div>';
+  }).join('');
+}
+
+async function loadAssist(){
+  // 1) 规则清单 + 事实基线：都由接口下发
+  try{
+    const d=await pub('/api/compliance/rules');
+    $('ccRules').innerHTML=(d.rules||[]).map(function(r){
+      return '· <b>'+esc(r.id)+'</b> <span class="pill '+SEV_TONE[r.severity]+'">'+esc(r.severity)+'</span> '
+        +esc(r.title)+' —— '+esc(r.desc);
+    }).join('<br>')+(d.note?'<br><span class="kv">'+esc(d.note)+'</span>':'');
+    const f=d.facts||{};
+    $('ccFacts').innerHTML=[['正式区纹样',f.patterns],['库内纹样名',f.patternNames],
+      ['民族数',f.ethnicities],['授权 completed',f.copyrightCompleted],
+      ['有溯源记录',f.sourced],['母题词典',f.motifTerms]]
+      .map(function(c){return '<div class="stat"><div class="n">'+(c[1]||0)+'</div><div class="l">'+c[0]+'</div></div>';}).join('');
+    $('ccFactsNote').innerHTML='· 濒危率 100% 且样本 ≥ '+esc(f.minSample||0)+' 条：<b>'
+      +((f.endangered100||[]).join('、')||'无')+'</b> —— 只有这些民族可以说「全部濒危」<br>'
+      +'· 濒危率 100% 但样本不足 '+esc(f.minSample||0)+' 条：<b>'+((f.smallSample100||[]).join('、')||'无')
+      +'</b> —— 样本不足，<b>不许对外称 100%</b><br>'
+      +'· 「独家/买断/已登记」类表述只认 completed 凭据；没有凭据的承诺是<b>无法履行的合同</b>';
+  }catch(e){$('ccRules').innerHTML='<span class="kv">读取规则失败：'+esc(e.message)+'</span>';}
+
+  // 2) 修复链各段
+  try{
+    const d=await pub('/api/repair/status');
+    const S=d.stages||{};
+    const order=[['identify','母题识别'],['variants','同母题变体'],['branch','支系判定'],
+                 ['structure','结构拆解'],['color','传统色还原'],['semantic','语义标注']];
+    $('rpStages').innerHTML=order.map(function(o){
+      const s=S[o[0]]||{available:false,reason:'后端未返回这一段'};
+      const on=!!s.available;
+      let note=s.reason||'';
+      if(on&&o[0]==='identify'){
+        const m=s.measuredOnCrops||{};
+        note='图像向量 '+s.imageVectors+' 条 · 默认档位 '+s.default
+          +' · 裁剪残片实测 '+m.samples+' 条：判定 '+m.judged+' 条（'+Math.round((m.judgedRate||0)*100)+'%），'
+          +'判定内准确率 '+Math.round((m.accuracy||0)*100)+'%'
+          +'<div class="kv" style="margin-top:3px">'+(m.note?'注：'+esc(m.note):'判定率低不是故障——残片信息量不足时宁可说「不判」')+'</div>';
+      }
+      if(on&&o[0]==='variants'){
+        note='L1（category）'+s.motifLevel1+' 条 · L2 已归类 '+s.motifLevel2+' 条（L2 召回天然就窄）';
+      }
+      return '<div style="padding:9px 0;border-bottom:1px solid var(--line)">'
+        +'<span class="pill '+(on?'ok':'rejected')+'">'+(on?'可用':'不可用')+'</span>'
+        +'<b style="margin-left:8px">'+o[1]+'</b>'
+        +'<span class="kv" style="margin-left:8px">'+esc(note)+'</span></div>';
+    }).join('');
+    // 档位下拉与上传上限都由后端下发：前端写死「loose/balanced/strict」或「12MB」，
+    // 后端一改就出现「下拉里选不了」或「前端放行、后端拒绝」的夹生状态。
+    const idn=S.identify||{};
+    const pick=$('rpProfile');
+    if(pick&&!pick.options.length){
+      pick.innerHTML=Object.keys(idn.profiles||{}).map(function(k){
+        return '<option value="'+esc(k)+'"'+(k===idn.default?' selected':'')+'>'+esc(k)+'</option>';
+      }).join('');
+    }
+    STATE.rpMaxBytes=idn.maxUploadBytes||0;
+  }catch(e){$('rpStages').innerHTML='<span class="kv">读取修复链状态失败：'+esc(e.message)+'</span>';}
+}
+
+// ---------- 残片识别渲染 ----------
+// ★ 这一段的写法由标定结果决定，不是审美问题：
+//   「判定率」必须和「判定内准确率」并排出现。只报 80% 的准确率、
+//   不报 44.7% 的判定率，等于把「一半以上的图我根本不判」藏起来。
+function rpBar(pct,color){
+  return '<div style="height:6px;background:var(--line);border-radius:3px;margin:4px 0 0">'
+    +'<div style="width:'+Math.max(0,Math.min(100,Math.round(pct*100)))+'%;height:6px;'
+    +'border-radius:3px;background:'+color+'"></div></div>';
+}
+function rpVarRows(items){
+  return '<table><thead><tr><th>ID</th><th>名称</th><th>民族</th><th>类别</th><th>完整度</th><th>图</th></tr></thead><tbody>'
+    +items.map(function(x){
+      return '<tr><td>'+x.id+'</td><td><b>'+esc(x.name)+'</b></td><td>'+esc(x.ethnicity||'—')
+        +'</td><td>'+esc(x.category||'—')+'</td><td class="kv">'+esc(x.completeness==null?'—':x.completeness)
+        +'</td><td><a class="back" style="padding:5px 9px" href="/?pattern='+x.id+'" target="_blank">主站</a></td></tr>';
+    }).join('')+'</tbody></table>';
+}
+function renderIdentify(d){
+  const cal=d.profileCalibration||{};
+  const l1=d.motifLevel1||{};
+  let h='<div style="padding:10px 12px;border-radius:8px;background:'+(d.decided?'#E7F3EC':'#FBF1DA')+'">'
+    +(d.decided
+      ? '<span class="pill ok">已判定</span> 母题 <b>'+esc(l1.name||'')+'</b>'
+        +(l1.code?' <span class="kv">'+esc(l1.code)+'</span>':'')
+        +'（'+d.votes+'/'+d.of+' 票，占比 '+Math.round((d.share||0)*100)+'%）'
+      : '<span class="pill manual">未判定</span> <b>不给结论</b>')
+    +'</div>';
+  if(!d.decided&&d.reason){
+    h+='<div class="kv" style="margin-top:8px;line-height:1.8">'+esc(d.reason)+'</div>';
+  }
+  h+='<div class="kv" style="margin-top:8px;line-height:1.8">档位 <b>'+esc(d.profile||'')
+    +'</b>：近邻 '+cal.neighbors+' 条、需 ≥'+cal.minVotes+' 票。留一法实测该档位只对 '
+    +Math.round((cal.judgedRate||0)*100)+'% 的样本给判定，判定内准确率 '
+    +Math.round((cal.accuracy||0)*100)+'%。<br>引擎 '+esc(d.engine||'—')+' · '+d.latencyMs
+    +' ms'+(cal.note?' · '+esc(cal.note):'')+'</div>';
+
+  const cs=d.candidates||[];
+  if(cs.length){
+    h+='<div style="margin-top:16px"><b>候选分布</b>'+cs.map(function(c){
+      return '<div style="margin-top:8px"><div style="display:flex;justify-content:space-between;font-size:13px;color:var(--ink)">'
+        +'<span>'+esc(c.name)+(c.code?' <span class="kv">'+esc(c.code)+'</span>':'')+'</span>'
+        +'<span>'+c.votes+'/'+d.of+'</span></div>'+rpBar(c.share,'var(--dye)')+'</div>';
+    }).join('')+'</div>';
+  }
+
+  const l2=d.motifLevel2;
+  h+='<div class="kv" style="margin-top:14px;line-height:1.8">'
+    +(l2?('L2 母题：<b>'+esc(l2.name||l2.code)+'</b>（'+l2.votes+'/'+l2.of+' 票）')
+        :esc(d.motifLevel2Note||'L2 无结论'))
+    +'</div>';
+
+  const ns=d.neighbors||[];
+  if(ns.length){
+    h+='<details style="margin-top:14px"><summary style="cursor:pointer;font-size:13px;color:var(--muted)">'
+      +'近邻 '+ns.length+' 条 —— 余弦值只在本次排序内可比，不是「相似度百分比」，不要跨图/跨次比较</summary>'
+      +'<table style="margin-top:8px"><thead><tr><th>ID</th><th>名称</th><th>类别</th><th>余弦</th><th>L2</th></tr></thead><tbody>'
+      +ns.map(function(n){
+        return '<tr><td>'+n.id+'</td><td>'+esc(n.name||'')+'</td><td>'+esc(n.category||'—')+'</td>'
+          +'<td class="kv">'+Number(n.score).toFixed(3)+'</td><td>'+esc(n.motifLevel2||'—')+'</td></tr>';
+      }).join('')+'</tbody></table></details>';
+  }
+
+  // 判定了 → 一组变体；没判定 → 前三个候选各自的变体（只给最高票那个会把人带偏）
+  if(d.variants&&d.variants.length){
+    h+='<div style="margin-top:16px"><b>同母题变体</b> <span class="kv">'+esc(d.variantsBasis||'')+'</span></div>'
+      +rpVarRows(d.variants);
+  }
+  (d.variantsByCandidate||[]).forEach(function(g){
+    h+='<div style="margin-top:16px"><b>候选「'+esc(g.name)+'」的变体</b>'
+      +' <span class="kv">'+g.votes+'/'+d.of+' 票 · 未判定，仅供参考</span></div>'
+      +rpVarRows(g.items||[]);
+  });
+
+  const blk=Object.keys(d.blocked||{}).filter(function(k){return !(d.blocked[k]||{}).available;});
+  if(blk.length){
+    h+='<div class="kv" style="margin-top:12px">识别只是修复链的第 1 段；另有 '+blk.length
+      +' 段未通（原因见上方「修复链各段可用性」），别把这一个结论当成完整修复方案。</div>';
+  }
+  return h;
+}
+
+$('btnRpIdentify').onclick=async function(){
+  const f=$('rpFile').files&&$('rpFile').files[0];
+  if(!f){$('rpResult').innerHTML='<span class="kv">先选一张残片图。</span>';return;}
+  const cap=STATE.rpMaxBytes||0;
+  if(cap&&f.size>cap){
+    // 前端只做粗筛，真正的闸仍在后端（大小→扩展名→魔数→真实解码→重编码）
+    $('rpResult').innerHTML='<span class="kv">这张图 '+Math.round(f.size/1048576)
+      +' MB，超过上限 '+Math.round(cap/1048576)+' MB，请先压缩再传。</span>';
+    return;
+  }
+  const fd=new FormData();
+  fd.append('image',f,f.name);
+  const pf=$('rpProfile').value;if(pf)fd.append('profile',pf);
+  [['ethnicity','rpFEth'],['category','rpFCat'],['craft','rpFCraft']].forEach(function(p){
+    const v=$(p[1]).value.trim();if(v)fd.append(p[0],v);
+  });
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 识别中…';
+  $('rpHint').textContent='';
+  try{
+    // ★ 不设 Content-Type：交给浏览器带 boundary，手写 multipart 必错
+    const d=await pub('/api/repair/identify',{method:'POST',body:fd});
+    $('rpHint').textContent='上传 '+Math.round((d.uploadBytes||0)/1024)+' KB · 残片已从服务器删除';
+    $('rpResult').innerHTML=renderIdentify(d);
+  }catch(e){
+    $('rpResult').innerHTML='<span class="kv">识别失败：'+esc(e.message)+'</span>';
+  }finally{this.disabled=false;this.textContent='识别';}
+};
+
+$('btnCcCheck').onclick=async function(){
+  const text=$('ccText').value.trim();
+  if(!text){showMsg('请先粘贴要检查的文案',false);return;}
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 检查中…';
+  try{
+    const body={text:text};
+    const eth=$('ccEthnic').value.trim();if(eth)body.ethnic=eth;
+    const pid=$('ccPatternId').value.trim();if(pid)body.patternId=pid;
+    const d=await pub('/api/compliance/check',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const c=d.counts||{};
+    $('ccHint').innerHTML=d.passed
+      ?'<span class="pill ok">通过</span> 无 block 项'
+      :'<span class="pill rejected">不通过</span> block '+c.block+' 条';
+    $('ccResult').innerHTML=(d.findings&&d.findings.length)
+      ?sevGroup(d.findings)
+      :'<div class="empty">没有命中任何规则。注意这只表示「库里没有相反证据」，不等于内容合规。</div>';
+  }catch(e){$('ccResult').innerHTML='<span class="kv">检查失败：'+esc(e.message)+'</span>';}
+  finally{this.disabled=false;this.textContent='检查';}
+};
+
+$('btnRpVariants').onclick=async function(){
+  const p=new URLSearchParams({limit:$('rpLimit').value.trim()||'12'});
+  const cat=$('rpCat').value.trim(),motif=$('rpMotif').value.trim();
+  if(cat)p.set('category',cat);if(motif)p.set('motif',motif);
+  if(!cat&&!motif){$('rpVariants').innerHTML='<span class="kv">先填 category 或母题编码 —— 不传参数的「变体」没有意义。</span>';return;}
+  this.disabled=true;
+  try{
+    const d=await pub('/api/repair/variants?'+p.toString());
+    $('rpVariants').innerHTML=d.items&&d.items.length
+      ?'<table><thead><tr><th>ID</th><th>名称</th><th>民族</th><th>地区</th><th>工艺</th><th>L2 母题</th><th>完整度</th><th>图</th></tr></thead><tbody>'
+        +d.items.map(function(x){
+          return '<tr><td>#'+x.id+'</td><td><b>'+esc(x.name)+'</b></td><td>'+esc(x.ethnicity||'—')
+            +'</td><td>'+esc(x.region||'—')+'</td><td>'+esc(x.craft||'—')+'</td>'
+            +'<td>'+esc(x.motifLevel2Name||x.motifLevel2||'—')+'</td>'
+            +'<td class="kv">'+esc(x.completeness==null?'—':x.completeness)+'</td>'
+            +'<td><a class="back" style="padding:5px 9px" href="/?pattern='+x.id+'" target="_blank">主站</a></td></tr>';
+        }).join('')+'</tbody></table>'
+      :'<div class="empty">没有匹配的变体</div>';
+  }catch(e){$('rpVariants').innerHTML='<span class="kv">取变体失败：'+esc(e.message)+'</span>';}
+  finally{this.disabled=false;}
+};
+
+$('btnScrub').onclick=async function(){
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 预演中…';
+  try{
+    const d=await api('/api/governance/desensitize/backfill',{method:'POST',body:JSON.stringify({dry_run:true,limit:200})});
+    $('scrubHint').textContent=`预演：快照 ${d.snapshots_scanned} 条，需脱敏 ${d.snapshots_changed} 条；采集记录 ${d.items_scanned} 条，需更新 ${d.items_changed} 条；命中类型：${Object.keys(d.pii_types||{}).join('、')||'无'}`;
+    $('btnScrubApply').style.display=(d.snapshots_changed||d.items_changed)?'inline-block':'none';
+  }catch(e){}finally{this.disabled=false;this.textContent='存量脱敏预演'}
+};
+$('btnScrubApply').onclick=async function(){
+  if(!confirm('确认对采集区存量快照与结构化字段执行脱敏？原文将被替换，不可逆。'))return;
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 执行中…';
+  try{
+    const d=await api('/api/governance/desensitize/backfill',{method:'POST',body:JSON.stringify({dry_run:false,limit:200})});
+    showMsg(`存量脱敏完成：快照 ${d.snapshots_changed} 条、采集记录 ${d.items_changed} 条已更新`);
+    $('scrubHint').textContent='已完成一批；如存量较多，可再次预演继续处理。';
+    $('btnScrubApply').style.display='none';
+  }catch(e){}finally{this.disabled=false;this.textContent='确认执行脱敏'}
+};
+
+// ===== 纹样修改任务 =====
+async function loadPatterns(){
+  try{
+    const p=new URLSearchParams({limit:20,offset:STATE.patOffset});
+    const kw=$('patKeyword').value.trim(),eth=$('patEthnic').value.trim(),disp=$('patDisplay').value;
+    if(kw)p.set('keyword',kw);if(eth)p.set('ethnicity',eth);if(disp)p.set('display',disp);
+    const d=await api('/api/governance/patterns?'+p.toString());
+    $('patList').innerHTML=d.patterns.length?`<table><thead><tr><th>ID</th><th>名称</th><th>民族</th><th>地区</th><th>状态</th><th>更新</th><th>操作</th></tr></thead><tbody>`+
+      d.patterns.map(x=>`<tr><td>#${x.id}</td><td><b>${esc(x.name)}</b></td><td>${esc(x.ethnicity||'—')}</td><td>${esc(x.region||'—')}</td><td>${x.display?'<span class="pill ok">公开</span>':'<span class="pill pending">隐藏</span>'}</td><td class="kv">${esc(x.updated_at||'—')}</td><td><button class="btn ghost" onclick="openPattern(${x.id})">修改</button> <a class="back" style="padding:6px 10px" href="/?pattern=${x.id}" target="_blank">主站</a></td></tr>`).join('')+
+      `</tbody></table>`:'<div class="empty">没有匹配的纹样</div>';
+    $('patPager').innerHTML=`共 ${d.total} 条 · <button class="btn ghost" ${STATE.patOffset<=0?'disabled':''} onclick="patPage(-1)">上一页</button> <button class="btn ghost" ${STATE.patOffset+20>=d.total?'disabled':''} onclick="patPage(1)">下一页</button>`;
+  }catch(e){}
+}
+window.patPage=function(dir){STATE.patOffset=Math.max(0,STATE.patOffset+dir*20);loadPatterns()};
+$('btnPatSearch').onclick=function(){STATE.patOffset=0;loadPatterns()};
+
+window.openPattern=async function(pid){
+  try{
+    const d=await api('/api/governance/patterns/'+pid);
+    STATE.before=d.pattern;
+    $('patEditCard').style.display='block';$('patEditId').textContent='# '+pid+' · '+d.pattern.name;
+    const fields=d.editable_fields||[];
+    $('patEditForm').innerHTML=`<div class="edit-grid">`+fields.map(f=>{
+      const label=FIELD_LABEL[f]||f, val=d.pattern[f]==null?'':d.pattern[f];
+      if(f==='display'||f==='endangered'){
+        return `<label class="field">${esc(label)}<select data-field="${f}"><option value="0" ${String(val)==='0'?'selected':''}>0</option><option value="1" ${String(val)==='1'?'selected':''}>1</option></select></label>`;
+      }
+      if(LONG_FIELDS.has(f)){
+        return `<label class="field wide">${esc(label)}<textarea data-field="${f}">${esc(val)}</textarea></label>`;
+      }
+      const type=INT_FIELDS.has(f)?'number':'text';
+      return `<label class="field">${esc(label)}<input type="${type}" data-field="${f}" value="${esc(val)}"></label>`;
+    }).join('')+`</div>`+
+    (d.history&&d.history.length?`<p class="kv" style="margin-top:16px"><b>最近修改记录</b></p><table><thead><tr><th>时间</th><th>操作人</th><th>说明</th></tr></thead><tbody>`+
+      d.history.map(h=>{let reason='';try{reason=(JSON.parse(h.detail||'{}').reason)||''}catch(e){}return `<tr><td>${esc(h.created_at)}</td><td>${esc(h.actor_name)}</td><td>${esc(reason||'—')}</td></tr>`}).join('')+`</tbody></table>`:'');
+    $('patEditCard').scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){}
+};
+$('btnPatClose').onclick=function(){$('patEditCard').style.display='none';STATE.before=null};
+$('btnPatSave').onclick=async function(){
+  if(!STATE.before){showMsg('请先选择纹样',false);return}
+  const reason=$('patReason').value.trim();
+  if(!reason){showMsg('请填写修改理由',false);return}
+  const changes={};
+  document.querySelectorAll('[data-field]').forEach(el=>{
+    const f=el.dataset.field, old=STATE.before[f]==null?'':STATE.before[f];
+    const nv=INT_FIELDS.has(f)?Number(el.value||0):el.value;
+    const ov=INT_FIELDS.has(f)?Number(old||0):String(old);
+    if(nv!==ov)changes[f]=nv;
+  });
+  if(!Object.keys(changes).length){showMsg('没有实际变更',false);return}
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 保存中…';
+  try{
+    const d=await api('/api/governance/patterns/'+STATE.before.id,{method:'PUT',body:JSON.stringify({reason,changes})});
+    showMsg(d.message+(d.reindex_hint?'（图片/文本变更建议重建向量后重启服务）':''));
+    $('patReason').value='';loadPatterns();openPattern(STATE.before.id);
+  }catch(e){}finally{this.disabled=false;this.textContent='保存修改'}
+};
+
+// ===== 人工核验 =====
+const SOURCE_TEMPLATES={
+  generic:{profile:'adaptive',fields:{}},
+  museum:{profile:'museum',fields:{
+    name:{selector:'h1'},
+    description:{selector:'meta[name="description"]',attr:'content'},
+    image:{selector:'meta[property="og:image"]',attr:'content'}
+  }},
+  gallery:{profile:'gallery',fields:{
+    name:{selector:'h1'},
+    image:{selector:'img',attr:'data-src'}
+  }},
+  article:{profile:'article',fields:{
+    name:{selector:'article h1'},
+    description:{selector:'meta[name="description"]',attr:'content'},
+    image:{selector:'article img',attr:'src'}
+  }}
+};
+// 记住用户已勾选的源站，重绘时恢复——否则切一次 tab 勾选就白选了
+const BATCH_PICK=new Set();
+function syncSampleOption(){
+  const code=($('colSource').value||'').trim();
+  const isDemo=code==='demo_src';
+  const opt=$('colSample').querySelector('option[value="demo_patterns.json"]');
+  if(opt)opt.disabled=!isDemo;
+  if(!isDemo&&$('colSample').value==='demo_patterns.json')$('colSample').value='';
+  $('colSample').title=isDemo?'演示源站可用内置样本（不联网）':'真实源站只能用真实抓取，避免样本数据冒充采集结果';
+}
+async function loadSources(){
+  try{
+    const d=await api('/api/governance/sources');STATE.sources=d;
+    const keepSel=$('colSource').value;
+    $('sourceBox').innerHTML=d.length?`<table><thead><tr><th>编码</th><th>名称</th><th>级别</th><th>授权</th><th>日配额</th><th>分页/增量</th><th>状态</th><th>操作</th></tr></thead><tbody>`+
+      d.map(s=>{
+        let pg={},ic={};try{pg=JSON.parse(s.paging_json||'{}')}catch(e){}try{ic=JSON.parse(s.incremental_json||'{}')}catch(e){}
+        const quotaTip=Number(s.daily_quota)===0?'<span title="该源不产生对外请求（本地素材导入）">0（本地）</span>':s.daily_quota;
+        return `<tr><td><code>${esc(s.code)}</code></td><td>${esc(s.name)}</td><td>${esc(s.level)}</td><td>${esc(s.license_type)}</td><td>${quotaTip}</td><td>${esc(pg.kind||'none')}${pg.max_pages>1?' ×'+pg.max_pages:''} · ${esc(ic.mode||'skip_existing')}</td><td>${s.enabled?'<span class="pill ok">启用</span>':'<span class="pill rejected">停用</span>'}</td><td><button class="btn ghost" onclick="editSource(decodeURIComponent('${encodeURIComponent(s.code)}'))">编辑</button> <button class="btn ghost" onclick="preflightSource(decodeURIComponent('${encodeURIComponent(s.code)}'))">体检</button> <button class="btn ghost" onclick="checkRobots(decodeURIComponent('${encodeURIComponent(s.code)}'))">robots</button></td></tr>`;
+      }).join('')+
+      `</tbody></table>`:'<div class="empty">暂无源站配置</div>';
+
+    // 单源采集下拉
+    $('colSource').innerHTML=d.map(s=>`<option value="${esc(s.code)}">${esc(s.code)}${s.enabled?'':'（停用）'}</option>`).join('')||'<option value="">无源站</option>';
+    if(keepSel&&d.some(x=>x.code===keepSel))$('colSource').value=keepSel;
+    syncSampleOption();
+
+    // 智能发现 / 改版感知 共用同一份源站清单
+    ['discSource','healthSource','pipeSource'].forEach(id=>{
+      const el=$(id); if(!el)return;
+      const keep=el.value;
+      el.innerHTML=d.map(s=>`<option value="${esc(s.code)}">${esc(s.code)}${s.enabled?'':'（停用）'}</option>`).join('')||'<option value="">无源站</option>';
+      if(keep&&d.some(x=>x.code===keep))el.value=keep;
+    });
+
+    // 批量采集复选框：恢复已勾选项
+    $('batchSources').innerHTML=d.length?`<div class="kv" style="margin-bottom:6px">选择要抓取的源站（可多选）：</div>`+
+      d.map(s=>`<label class="field" style="display:inline-flex;align-items:center;gap:6px;margin:0 16px 8px 0">
+        <input type="checkbox" class="batch-src" value="${esc(s.code)}" ${s.enabled?'':'disabled'} ${BATCH_PICK.has(s.code)?'checked':''}>
+        <span><code>${esc(s.code)}</code>${s.enabled?'':'（停用）'}</span></label>`).join(''):
+      '<div class="empty">暂无源站</div>';
+    document.querySelectorAll('.batch-src').forEach(b=>b.onchange=()=>{
+      b.checked?BATCH_PICK.add(b.value):BATCH_PICK.delete(b.value);
+    });
+  }catch(e){}
+}
+window.preflightSource=async function(code){
+  const box=$('pfBox');
+  box.innerHTML=`<div class="kv"><span class="spin"></span> 正在体检 <code>${esc(code)}</code>…</div>`;
+  try{
+    const d=await api('/api/governance/collect/preflight?source_code='+encodeURIComponent(code));
+    const st=Number(d.robots.status||0);
+    const robotsTxt=st===0?'未核查':(d.robots.found?('HTTP '+st+'（已留痕）'):('HTTP '+st+'（未找到，保守允许）'));
+    const q=(d.quota.source||{}), g=(d.quota.global||{});
+    const rows=(d.blockers||[]).map(b=>`<div class="doubt"><b>阻塞</b>：${esc(b)}</div>`).join('')
+      +(d.warnings||[]).map(w=>`<div class="doubt">提示：${esc(w)}</div>`).join('');
+    box.innerHTML=`<div class="kv" style="margin-bottom:8px">体检 <code>${esc(d.source)}</code>：${d.ok?'<span class="pill ok">可采集</span>':'<span class="pill rejected">暂不可采集</span>'}
+      · 级别 ${esc(d.level||'—')} · 授权 ${esc(d.license_type||'—')}
+      · robots ${esc(robotsTxt)}
+      · 单站配额 ${q.used||0}/${q.limit||0} · 全局 ${g.used||0}/${g.limit||0}
+      · 分页 ${esc((d.paging||{}).kind||'none')}${(d.paging||{}).max_pages>1?' ×'+(d.paging||{}).max_pages:''}
+      · 增量 ${esc((d.incremental||{}).mode||'')}</div>`+(rows||'<div class="doubt">无阻塞项与提示</div>');
+  }catch(e){
+    box.innerHTML=`<div class="doubt">体检失败：${esc(e.message||'未知错误')}</div>`;
+  }
+};
+// ===== 智能发现：只出候选，不自动开抓 =====
+// 设计边界：发现结果只填进表单，绝不自动写库、不自动建采集任务。
+// 采集范围必须人工确认——这是合规评审第一个会问的问题。
+window.runDiscover=async function(kind){
+  const box=$('discBox'), code=$('discSource').value, url=$('discUrl').value.trim();
+  if(!code){box.innerHTML='<div class="doubt">请先选择源站</div>';return}
+  box.innerHTML='<div class="kv"><span class="spin"></span> 正在探测（会真实取页，受 robots / 限速 / 跨站守卫约束）…</div>';
+  try{
+    const q=new URLSearchParams({source_code:code});
+    if(url)q.set('url',url);
+    renderDiscover(kind,await api('/api/governance/collect/discover/'+kind+'?'+q.toString()));
+  }catch(e){box.innerHTML=`<div class="doubt">探测失败：${esc(e.message||'未知错误')}</div>`}
+};
+function renderDiscover(kind,d){
+  const box=$('discBox');
+  if(d.ok===false){
+    box.innerHTML=`<div class="doubt">无法探测 <code>${esc(d.source||'')}</code>：${esc(d.blocked||d.error||'未知原因')}</div>`;
+    return;
+  }
+  if(kind==='sitemap'){
+    const urls=d.urls||[], notes=d.notes||[];
+    box.innerHTML=`<div class="kv" style="margin-bottom:8px">读取 sitemap：${(d.sitemaps||[]).map(x=>`<code>${esc(x)}</code>`).join('、')||'（无）'}`
+      +` · 候选 <b>${urls.length}</b> 条${d.truncated?'（已达上限，已截断）':''}`
+      +(d.outOfScopeCount?` · <span class="pill rejected">范围外 ${d.outOfScopeCount}</span> 已剔除（不会进采集）`:'')
+      +`</div>`
+      +(notes.length?`<div class="doubt">${notes.map(n=>esc(n)).join('<br>')}</div>`:'')
+      +(urls.length
+        ?`<details><summary>查看候选清单（前 50 条）</summary><ul style="margin:8px 0 0 18px;line-height:1.9">`
+          +urls.slice(0,50).map(u=>`<li><code>${esc(u)}</code></li>`).join('')+`</ul></details>`
+          +`<div class="row" style="margin-top:10px"><button class="btn primary" onclick="fillListUrls()">把候选填入「入口列表」</button>`
+          +`<span class="kv">只填进表单，仍需点「保存源站」才生效</span></div>`
+        :'<div class="empty">未发现候选（站点可能没有 sitemap，改用「发现栏目」）</div>');
+    STATE.discUrls=urls.slice();
+  }else if(kind==='lists'){
+    const c=d.candidates||[];
+    box.innerHTML=`<div class="kv" style="margin-bottom:8px">入口 <code>${esc(d.entry||'')}</code>`
+      +(d.finalUrl&&d.finalUrl!==d.entry?` → <code>${esc(d.finalUrl)}</code>`:'')
+      +` · ${esc(d.summary||'')}</div>`
+      +(c.length
+        ?`<table><thead><tr><th>候选列表页</th><th>子链接</th><th>分值</th><th>范围内</th></tr></thead><tbody>`
+          +c.map(x=>`<tr><td><code>${esc(x.url)}</code></td><td>${x.childCount}</td><td>${x.score}</td>`
+            +`<td>${x.inScope?'<span class="pill ok">是</span>':'<span class="pill rejected">否</span>'}</td></tr>`).join('')
+          +`</tbody></table>`
+          +`<div class="row" style="margin-top:10px"><button class="btn primary" onclick="fillListUrls()">把范围内候选填入「入口列表」</button>`
+          +`<span class="kv">候选只是线索，写入后仍需人工确认与 robots 核查</span></div>`
+        :'<div class="empty">未发现栏目候选（页面链接太分散，或同前缀子链接不足 3 条）</div>');
+    STATE.discUrls=c.filter(x=>x.inScope!==false).map(x=>x.url);
+  }else{
+    const n=d.next||{};
+    box.innerHTML=d.found
+      ?`<div class="kv">入口 <code>${esc(d.entry||'')}</code>`
+        +(d.finalUrl&&d.finalUrl!==d.entry?` → <code>${esc(d.finalUrl)}</code>`:'')
+        +`<br>下一页：<code>${esc(n.url||'')}</code> · 策略 <b>${esc(n.strategy||'')}</b>（置信度 ${n.confidence==null?'—':n.confidence}）`
+        +` · 范围内 ${n.inScope?'是':'<span class="pill rejected">否</span>'}`
+        +` · robots ${n.robotsAllowed?'允许':'<span class="pill rejected">禁止</span>'}</div>`
+      :`<div class="kv">入口 <code>${esc(d.entry||'')}</code>：本页没找到下一页 —— <code>auto</code> 会在这里按「翻完了」正常收尾，不会猜 URL。</div>`
+        +`<div class="doubt">若这页其实还有下一页，说明 <code>rel</code> 与文字信号都不匹配：改用 <code>next</code> 模式并手填下一页选择器。</div>`;
+  }
+}
+window.fillListUrls=function(){
+  const urls=(STATE.discUrls||[]).slice(0,20);
+  if(!urls.length)return showMsg('没有可填入的候选',false);
+  $('srcListUrls').value=urls.join(', ');
+  showMsg('已填入 '+urls.length+' 条候选到「入口列表」，确认后点「保存源站」才会生效',true);
+  $('srcListUrls').scrollIntoView({block:'center',behavior:'smooth'});
+  $('srcListUrls').focus();
+};
+// ===== robots 核查（先取先存，作为合规举证材料）=====
+window.checkRobots=async function(code){
+  const box=$('pfBox');
+  box.innerHTML=`<div class="kv"><span class="spin"></span> 正在核查 <code>${esc(code)}</code> 的 robots.txt…</div>`;
+  try{
+    const d=await api('/api/governance/collect/robots',{method:'POST',body:JSON.stringify({source_code:code})});
+    box.innerHTML=`<div class="kv">robots 核查 <code>${esc(code)}</code>：`
+      +(d.found?`HTTP ${d.status}（已留痕）`:`HTTP ${d.status}（未找到，按保守允许处理并留痕）`)
+      +` · 结论 ${d.allowed?'<span class="pill ok">允许</span>':'<span class="pill rejected">Disallow</span>'}`
+      +` · 规则 ${d.ruleCount||0} 条`
+      +(d.crawlDelay?` · Crawl-delay ${d.crawlDelay}s`:'')
+      +(d.sitemaps&&d.sitemaps.length?` · Sitemap ${d.sitemaps.length} 个`:'')
+      +`</div>`+(d.note?`<div class="doubt">${esc(d.note)}</div>`:'');
+    loadSources();
+  }catch(e){box.innerHTML=`<div class="doubt">核查失败：${esc(e.message||'未知错误')}</div>`}
+};
+// ===== 改版感知 =====
+const ALERT_LABEL={selector_dead:'选择器失效',adaptive_only:'选择器全部失效',
+  field_missing:'关键字段缺失',parse_rate_low:'解析成功率低',
+  dynamic_shell:'动态壳页',quality_drop:'质量下滑',no_sample:'暂无样本'};
+function alertHtml(a){
+  const lv=a.level==='critical'?'rejected':(a.level==='warn'?'pending':'ok');
+  return `<div class="doubt"><span class="pill ${lv}">${esc(ALERT_LABEL[a.code]||a.code)}</span> ${esc(a.msg)}</div>`;
+}
+function failDistHtml(list){
+  if(!list||!list.length)return '';
+  return `<div class="kv" style="margin-top:8px">失败原因分布：`
+    +list.map(x=>`<code>${esc(x.reason)}</code>×${x.count}`).join('、')+`</div>`;
+}
+window.loadHealth=async function(code){
+  const box=$('healthBox');
+  const win=Math.max(10,Math.min(500,Number($('healthWindow').value)||60));
+  box.innerHTML='<div class="kv"><span class="spin"></span> 正在统计解析质量…</div>';
+  try{
+    const q=new URLSearchParams({window:win});
+    if(code)q.set('source_code',code);
+    const d=await api('/api/governance/collect/health?'+q.toString());
+    if(code)renderHealthOne(d);else renderHealthAll(d);
+  }catch(e){box.innerHTML=`<div class="doubt">读取失败：${esc(e.message||'未知错误')}</div>`}
+};
+function renderHealthAll(d){
+  const s=d.summary||{}, list=d.sources||[];
+  const head=`<div class="kv" style="margin-bottom:10px">全站概览（取样 ${d.window} 条/源）：
+    <span class="pill rejected">需处理 ${s.critical||0}</span>
+    <span class="pill pending">需关注 ${s.warn||0}</span>
+    <span class="pill ok">正常 ${s.healthy||0}</span>
+    · 暂无样本 ${s.noSample||0}</div>`;
+  const body=list.length?`<table><thead><tr><th>源站</th><th>样本</th><th>成功率</th><th>状态</th><th>告警</th></tr></thead><tbody>`
+    +list.map(x=>{
+      const al=(x.alerts||[]);
+      const lv=!x.ok?'rejected':(al.some(a=>a.level==='warn')?'pending':'ok');
+      const txt=!x.ok?'需处理':(al.some(a=>a.level==='warn')?'需关注':'正常');
+      return `<tr><td><code>${esc(x.source)}</code><br><span class="kv">${esc(x.name||'')}</span></td>
+        <td>${x.sample}</td><td>${x.parseRate}%</td>
+        <td><span class="pill ${lv}">${txt}</span></td>
+        <td>${al.map(a=>`<span class="kv">${esc(ALERT_LABEL[a.code]||a.code)}</span>`).join('、')||'—'}</td></tr>`;
+    }).join('')+`</tbody></table>`
+    :'<div class="empty">没有可评估的源站</div>';
+  $('healthBox').innerHTML=head+body;
+}
+function renderHealthOne(d){
+  const alerts=d.alerts||[], f=d.fields||{};
+  const hasIssue=alerts.some(a=>a.level!=='info');
+  let html=`<div class="kv" style="margin-bottom:8px">源站 <code>${esc(d.source)}</code>`
+    +(d.ok?' · <span class="pill ok">结构正常</span>':' · <span class="pill rejected">需处理</span>')
+    +` · 样本 ${d.parsed} 条已解析 / ${d.failed} 条失败 · 成功率 ${d.parseRate}%</div>`;
+  html+=alerts.length?alerts.map(alertHtml).join(''):'<div class="doubt">无告警</div>';
+  const keys=Object.keys(f);
+  if(keys.length){
+    html+=`<table style="margin-top:10px"><thead><tr><th>字段</th><th>有值</th><th>空值率</th><th>选择器命中</th></tr></thead><tbody>`
+      +keys.map(k=>{
+        const x=f[k], bad=x.emptyRate>=50;
+        return `<tr><td><code>${esc(k)}</code></td><td>${x.filled}/${x.filled+x.empty}</td>
+          <td>${bad?`<span class="pill rejected">${x.emptyRate}%</span>`:x.emptyRate+'%'}</td>
+          <td>${x.explicitHits||'<span class="kv">0</span>'}</td></tr>`;
+      }).join('')+`</tbody></table>`;
+  }
+  html+=failDistHtml(d.failReasons);
+  html+=`<div class="doubt" style="margin-top:10px"><b>建议</b>：${esc(d.suggest||'')}</div>`;
+  if(hasIssue){
+    html+=`<div class="row" style="margin-top:10px">
+      <button class="btn ghost" onclick="preflightSource('${esc(d.source)}')">顺便体检一下</button>
+      <span class="kv">系统不会自动改选择器：先抽查最新快照，确认后再到「源站适配配置」里改</span></div>`;
+  }
+  $('healthBox').innerHTML=html;
+}
+// ===== 一键跑通：采集 → 核验 → 归档 =====
+function pipeStep(no,title,body,tone){
+  const bg=tone==='ok'?'var(--ok)':tone==='warn'?'var(--warn)':'var(--muted)';
+  return `<div style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+      <span style="width:20px;height:20px;border-radius:50%;background:${bg};color:#fff;font-size:11px;display:grid;place-items:center;font-weight:700">${no}</span>
+      <b style="font-size:13.5px">${title}</b>
+      <span class="pill ${tone==='ok'?'ok':tone==='warn'?'manual':'pending'}">${tone==='ok'?'完成':tone==='warn'?'需关注':'—'}</span>
+    </div>
+    <div class="kv" style="line-height:1.9">${body}</div></div>`;
+}
+function renderPipeline(d){
+  d=d||{};const st=d.stages||{},col=st.collect||{},rv=st.review||{},ar=st.archive||{};
+  const srcs=(d.sources||[]).map(esc).join('、')||'—';
+
+  // ① 采集
+  let cBody,cTone='ok';
+  if(col.kind==='batch'){
+    cBody=`源站 成功 <b>${col.sources_ok||0}</b> · 跳过 <b>${col.sources_skipped||0}</b>`
+      +(col.batch_group?` · 批次 <code>${esc(col.batch_group)}</code>`:'')
+      +`<br>抓取 <b>${col.fetched||0}</b> · 解析 <b>${col.parsed||0}</b> · 失败 <b>${col.failed||0}</b>`
+      +((col.skipped||[]).length?'<br>'+col.skipped.map(s=>`跳过 <code>${esc(s.source)}</code>：${esc(s.reason||'')}`).join('<br>'):'');
+    if(col.paused){cTone='warn';cBody+='<br><span class="pill rejected">批次内有任务被暂停</span>'}
+  }else{
+    const c=col.counts||{},pg=col.progress||{};
+    cBody=`源站 <code>${esc(col.source||srcs)}</code>`
+      +(col.task_id?` · 任务 #${col.task_id}`:'')
+      +(col.mode?` · 模式 ${esc(col.mode)}`:'')
+      +`<br>抓取 <b>${c.fetched||0}</b> · 解析 <b>${c.parsed||0}</b> · 失败 <b>${c.failed||0}</b>`
+      +` · 无变化 <b>${c.unchanged||0}</b> · 已存在跳过 <b>${c.skipped_existing||0}</b>`
+      +`<br>进度 ${pg.next_index||0}/${pg.plan_total||0}（${pg.percent||0}%）`;
+    if(col.paused){cTone='warn';cBody+=`<br><span class="pill rejected">已暂停</span> ${esc(col.reason||'配额或熔断，修复后可续采')}`}
+    if(!(c.fetched||0))cTone='warn';
+  }
+
+  // ② 核验
+  const total=rv.total||0;
+  let rBody=`本次核验 <b>${total}</b> 条 · 智能通过 <b>${rv.auto_passed||0}</b> · 待人工 <b>${rv.manual_required||0}</b> · 规则拒绝 <b>${rv.rule_rejected||0}</b>`
+    +`<br>通过率 ${rv.pass_rate||0}% · 人工率 ${rv.manual_rate||0}%`
+    +(rv.failed?` · <span class="pill rejected">核验异常 ${rv.failed}</span>`:'');
+  let rTone='ok';
+  if(rv.failed||rv.rule_rejected)rTone='warn';
+  if(!total){rTone='warn';rBody+='<br><span class="pill pending">本次没有新增待核验条目</span> —— 增量采集下重复 URL 属正常，可到「采集条目」查看历史'}
+
+  // ③ 归档
+  // ★ 必须用 `=== true` 判定：归档成功的返回里 `skipped` 是「未归档明细」数组（[] 在 JS 里是 truthy），
+  //   而「没开自动归档」时才是布尔 true。用真值判断会让归档成功也显示「已停在待归档」。
+  let aBody,aTone;
+  if(ar.skipped===true){
+    aTone='warn';
+    // pending 是「全库当前可归档条数」（auto_passed + human_approved），不是本次任务的条数
+    aBody=`<span class="pill pending">已停在「待归档」</span> 全库可归档 <b>${ar.pending||0}</b> 条`
+      +`<br>${esc(ar.reason||'未开启自动归档；需人工确认后调用归档')}`;
+  }else{
+    aTone=(ar.failed||0)?'warn':'ok';
+    aBody=(ar.message&&!(ar.batch_no))?esc(ar.message)
+      :`批次 <code>${esc(ar.batch_no||'')}</code> · 入库 <b>${ar.archived||0}</b> · 重复跳过 <b>${ar.duplicates||0}</b> · 失败 <b>${ar.failed||0}</b>`
+        +((ar.skipped||[]).length?`<br>另有 ${ar.skipped.length} 条未归档（状态不符或数据不全）`:'');
+  }
+
+  let html=`<div class="kv" style="margin-bottom:10px">源站 ${srcs} · `
+    +(d.auto_archive?'<b>已开启自动归档</b>':'仅采集 + 核验（未开自动归档，数据不会写进正式区）')+`</div>`;
+  html+=pipeStep(1,'采集',cBody,cTone)+pipeStep(2,'智能核验',rBody,rTone)+pipeStep(3,'归档入库',aBody,aTone);
+
+  const tips=[];
+  if(ar.skipped===true){
+    tips.push(can('pattern.govern.archive')
+      ?`确认无误后勾选「采完自动归档」再跑一次，或到「人工核验」逐条通过后归档（全库可归档 ${ar.pending||0} 条）`
+      :'待归档条目需要 <code>pattern.govern.archive</code> 权限；当前账号可核验但写不进正式区，请转给有归档权限的同事');
+  }
+  if(rv.manual_required)tips.push(`<b>${rv.manual_required}</b> 条待人工复核 —— 到「人工核验」队列处理`);
+  if(rv.rule_rejected)tips.push(`<b>${rv.rule_rejected}</b> 条被规则硬拒（合规不过或关键资料缺失），原因见「采集条目」`);
+  if(col.paused)tips.push('任务已暂停（日配额用尽或连续 403/429 熔断），修复后到「采集任务」续采');
+  if(!tips.length)tips.push('链路畅通，无待办');
+  html+=`<div class="doubt" style="margin-top:10px"><b>下一步</b><br>${tips.map(t=>'· '+t).join('<br>')}</div>`;
+  $('pipeBox').innerHTML=html;
+}
+window.editSource=function(code){
+  const s=(STATE.sources||[]).find(x=>x.code===code);if(!s)return;
+  $('srcCode').value=s.code;$('srcName').value=s.name;$('srcBase').value=s.base_url;
+  $('srcLevel').value=s.level;$('srcLicense').value=s.license_type;$('srcNote').value=s.license_note||'';
+  $('srcMin').value=s.interval_min;$('srcMax').value=s.interval_max;$('srcQuota').value=s.daily_quota;
+  let fm={};try{fm=JSON.parse(s.field_map_json||'{}')}catch(e){}
+  $('srcFieldMap').value=JSON.stringify(fm,null,2);
+  let pg={};try{pg=JSON.parse(s.paging_json||'{}')}catch(e){}
+  $('srcPagingKind').value=pg.kind||'none';$('srcPagingParam').value=pg.param||'page';
+  $('srcMaxPages').value=pg.max_pages||1;$('srcUrlTemplate').value=pg.url_template||'';
+  $('srcNextSelector').value=pg.next_selector||'';
+  let ic={};try{ic=JSON.parse(s.incremental_json||'{}')}catch(e){}
+  $('srcIncremental').value=ic.mode||'skip_existing';$('srcSinceParam').value=ic.since_param||'';
+  let lu=[];try{lu=JSON.parse(s.list_urls_json||'[]')}catch(e){}
+  $('srcListUrls').value=Array.isArray(lu)?lu.join(', '):'';
+  $('srcHint').textContent='正在编辑 '+s.code;
+  $('srcCode').scrollIntoView({behavior:'smooth',block:'center'});
+};
+$('btnSrcNew').onclick=function(){
+  // 清空编辑态，否则改完 A 源站再点保存会把表单内容重复写到 A 上
+  $('srcCode').value='';$('srcName').value='';$('srcBase').value='';$('srcNote').value='';
+  $('srcLevel').value='L3';$('srcLicense').value='limited';
+  $('srcMin').value='1.5';$('srcMax').value='3.0';$('srcQuota').value='500';
+  $('srcFieldMap').value=JSON.stringify({profile:'adaptive',fields:{}},null,2);
+  $('srcPagingKind').value='none';$('srcPagingParam').value='page';$('srcMaxPages').value='1';
+  $('srcUrlTemplate').value='';$('srcNextSelector').value='';
+  $('srcIncremental').value='skip_existing';$('srcSinceParam').value='';$('srcListUrls').value='';
+  $('srcHint').textContent='新建模式：填写后保存会新增源站（编码不要与已有重复）';
+  $('srcCode').focus();
+};
+$('btnSrcTemplate').onclick=function(){
+  const t=SOURCE_TEMPLATES[$('srcTemplate').value]||SOURCE_TEMPLATES.generic;
+  $('srcFieldMap').value=JSON.stringify(t,null,2);
+  $('srcHint').textContent='已载入模板：'+$('srcTemplate').value;
+};
+$('btnSrcSave').onclick=async function(){
+  const code=$('srcCode').value.trim(), base=$('srcBase').value.trim();
+  if(!code){showMsg('请先填写源站编码',false);$('srcCode').focus();return}
+  if(!/^https?:\/\//i.test(base)){showMsg('起始 URL 必须以 http:// 或 https:// 开头',false);$('srcBase').focus();return}
+  let fm;
+  try{fm=JSON.parse($('srcFieldMap').value||'{}')}catch(e){showMsg('field_map_json 不是合法 JSON',false);return}
+  if(!fm||typeof fm!=='object'||Array.isArray(fm)){showMsg('field_map_json 必须是对象',false);return}
+  const listUrls=($('srcListUrls').value||'').split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
+  const paging={kind:$('srcPagingKind').value,param:$('srcPagingParam').value.trim()||'page',
+    max_pages:+$('srcMaxPages').value||1,url_template:$('srcUrlTemplate').value.trim(),
+    next_selector:$('srcNextSelector').value.trim()};
+  const incremental={mode:$('srcIncremental').value,since_param:$('srcSinceParam').value.trim()};
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 保存中…';
+  try{
+    const d=await api('/api/governance/sources',{method:'POST',body:JSON.stringify({
+      code:$('srcCode').value.trim(),name:$('srcName').value.trim(),base_url:$('srcBase').value.trim(),
+      level:$('srcLevel').value,license_type:$('srcLicense').value,license_note:$('srcNote').value.trim(),
+      interval_min:+$('srcMin').value,interval_max:+$('srcMax').value,daily_quota:+$('srcQuota').value,
+      field_map_json:fm,enabled:1,list_urls:listUrls,paging,incremental
+    })});
+    showMsg('源站配置已保存：'+d.code+'（选择器只做字段映射，不执行脚本）');
+    $('srcHint').textContent='已保存 '+d.code;loadSources();loadTasks();
+  }catch(e){}finally{this.disabled=false;this.textContent='保存源站配置'}
+};
+// ===== 多源批量采集 / 任务与断点续采 =====
+$('btnBatchAll').onclick=function(){
+  const boxes=[...document.querySelectorAll('.batch-src')].filter(b=>!b.disabled);
+  const allOn=boxes.every(b=>b.checked);
+  boxes.forEach(b=>{b.checked=!allOn});
+};
+$('btnBatchCollect').onclick=async function(){
+  const codes=[...document.querySelectorAll('.batch-src')].filter(b=>b.checked&&!b.disabled).map(b=>b.value);
+  if(!codes.length){showMsg('请先选择至少 1 个源站',false);return}
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 体检中…';
+  try{
+    // 采集前统一体检：阻塞项（配额/熔断/配置）先暴露，不带着问题发请求
+    const pfs=await Promise.all(codes.map(c=>api('/api/governance/collect/preflight?source_code='+encodeURIComponent(c)).catch(()=>null)));
+    const blocked=[],ready=[];
+    pfs.forEach((p,i)=>{ if(!p) return; if(p.ok) ready.push(p.source); else blocked.push({code:p.source,why:[...(p.blockers||[])]}); });
+    if(blocked.length){
+      $('batchResult').innerHTML=blocked.map(b=>`<div class="doubt">${esc(b.code)}：<b>跳过</b> —— ${esc(b.why.join('；'))}</div>`).join('');
+      if(!ready.length){showMsg('所选源站均未通过体检，已取消采集',false);return}
+    }
+    this.innerHTML='<span class="spin"></span> 批量采集中…';
+    const d=await api('/api/governance/collect/batch',{method:'POST',body:JSON.stringify({
+      source_codes:ready,item_limit:+$('batchLimit').value,max_pages:+$('batchPages').value,
+      incremental:$('batchIncremental').value
+    })});
+    const t=d.total||{};
+    $('batchResult').innerHTML=`<div class="kv" style="margin-bottom:8px">批次 <code>${esc(d.batch_group)}</code> · 成功 ${t.sources_ok||0} 源 / 跳过 ${t.sources_skipped||0} 源 · 抓取 ${t.fetched||0} / 解析 ${t.parsed||0} / 失败 ${t.failed||0}</div>`+
+      (d.results||[]).map(r=>`<div class="doubt">${esc(r.source)}：计划 ${r.plan_size} · 抓取 ${r.fetched} · 解析 ${r.parsed} · 无变化 ${r.unchanged} · 失败 ${r.failed} · ${r.paused?'<b>已暂停</b>（'+(esc(r.reason)||'配额/熔断')+'）':'完成'}${r.pages>1?' · 翻页 '+r.pages:''}</div>`).join('')+
+      (d.skipped||[]).map(k=>`<div class="doubt">${esc(k.source)}：<b>跳过</b> —— ${esc(k.reason)}</div>`).join('');
+    showMsg(`批量采集完成：成功 ${t.sources_ok||0} 源 / 跳过 ${t.sources_skipped||0} 源`);
+    loadTasks();loadItems();loadDash();
+  }catch(e){}finally{this.disabled=false;this.textContent='开始批量采集'}
+};
+async function loadTasks(){
+  try{
+    const [t,q]=await Promise.all([api('/api/governance/collect/tasks?limit=20'),
+                                   api('/api/governance/collect/quota')]);
+    $('quotaBox').innerHTML=`全局日配额 <b>${q.global.used}/${q.global.limit}</b>（${q.global.percent}%） · 超时 ${q.policies.read_timeout}s × 重试 ${q.policies.max_retries} · 熔断阈值 ${q.policies.circuit_fail_threshold} 次`;
+    $('taskBox').innerHTML=t.tasks.length?`<table><thead><tr><th>任务</th><th>源站</th><th>模式</th><th>进度</th><th>抓取/解析/失败</th><th>无变化</th><th>状态</th><th>操作</th></tr></thead><tbody>`+
+      t.tasks.map(r=>{
+        const p=r.progress||{};
+        const st=r.status==='paused'?'<span class="pill rejected">暂停</span>'
+          :r.status==='running'?'<span class="pill">进行中</span>'
+          :r.status==='done'?'<span class="pill ok">完成</span>':'<span class="pill rejected">'+esc(r.status)+'</span>';
+        const src=(STATE.sources||[]).find(x=>Number(x.source_id)===Number(r.source_id));
+        const srcLabel=src?`<code>${esc(src.code)}</code>`:`#${esc(r.source_id)}`;
+        return `<tr><td>#${r.task_id}${r.resume_of?' <span class="kv">(续 '+r.resume_of+')</span>':''}</td>
+          <td>${srcLabel}${r.batch_group?'<div class="kv">'+esc(r.batch_group)+'</div>':''}</td>
+          <td>${esc(r.mode||'—')}</td>
+          <td>${p.percent||0}% <span class="kv">${p.next_index||0}/${p.plan_total||0}</span></td>
+          <td>${r.fetched}/${r.parsed}/${r.failed}</td><td>${r.pages||0}</td><td>${st}</td>
+          <td>${p.resumable?`<button class="btn ghost" onclick="resumeTask(${r.task_id})">续采</button>`:'—'}</td></tr>`;
+      }).join('')+`</tbody></table>`:'<div class="empty">暂无采集任务</div>';
+  }catch(e){}
+}
+$('btnReloadTasks').onclick=loadTasks;
+// 一键跑通
+$('btnPipeline').onclick=async function(){
+  const code=$('pipeSource').value;
+  if(!code)return showMsg('请先选择源站',false);
+  const auto=$('pipeAutoArchive').checked;
+  this.disabled=true;const label=this.textContent;this.textContent='跑通中…';
+  $('pipeBox').innerHTML='<div class="kv"><span class="spin"></span> 采集 → 核验 进行中，请勿关闭页面…</div>';
+  try{
+    const d=await api('/api/governance/collect/pipeline',{method:'POST',body:JSON.stringify({
+      source_code:code,item_limit:Number($('pipeLimit').value)||20,auto_archive:auto})});
+    renderPipeline(d);
+    loadSources();loadTasks();
+  }catch(e){$('pipeBox').innerHTML=`<div class="doubt">跑通失败：${esc(e.message||'未知错误')}</div>`}
+  finally{this.disabled=false;this.textContent=label;}
+};
+
+// 智能发现三个按钮
+$('btnDiscSitemap').onclick=()=>runDiscover('sitemap');
+$('btnDiscLists').onclick=()=>runDiscover('lists');
+$('btnDiscNext').onclick=()=>runDiscover('next');
+// 改版感知
+$('btnHealthAll').onclick=()=>loadHealth();
+$('btnHealthOne').onclick=()=>{
+  const c=$('healthSource').value;
+  if(!c)return showMsg('请先选择源站',false);
+  loadHealth(c);
+};
+window.resumeTask=async function(tid){
+  try{
+    const d=await api('/api/governance/collect/tasks/'+tid+'/resume',{method:'POST',body:'{}'});
+    showMsg(`续采 #${tid} ${d.paused?'已暂停：'+(d.reason||''):'完成'}：抓取 ${d.fetched} / 解析 ${d.parsed} / 失败 ${d.failed}`);
+    loadTasks();loadItems();loadDash();
+  }catch(e){}
+};
+$('colSource').onchange=syncSampleOption;
+$('btnCollect').onclick=async function(){
+  const code=$('colSource').value.trim();
+  if(!code){showMsg('请先选择源站',false);return}
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 采集中…';
+  try{
+    const body={source_code:code,item_limit:+$('colLimit').value};
+    const sf=$('colSample').value;
+    if(sf)body.sample_file=sf;   // 只有演示源站才会带样本，真实源站一律走真实抓取
+    const d=await api('/api/governance/collect',{method:'POST',body:JSON.stringify(body)});
+    const tail=d.paused?`（已暂停：${d.reason||'配额或熔断'}，可在任务表续采）`:'';
+    showMsg(`采集完成：抓取 ${d.fetched} / 解析 ${d.parsed} / 失败 ${d.failed} / 无变化 ${d.unchanged||0}${tail}`,!d.paused);
+    loadItems();loadDash();loadTasks();
+  }catch(e){}finally{this.disabled=false;this.textContent='开始采集'}
+};
+$('btnReviewRun').onclick=async function(){
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 核验中…';
+  try{const d=await api('/api/governance/review/run',{method:'POST',body:JSON.stringify({item_limit:200})});
+    showMsg(`核验完成：智能直通 ${d.auto_passed} / 待人工 ${d.manual_required} / 规则拒绝 ${d.rule_rejected}`);loadQueue();loadItems();loadDash();
+  }catch(e){}finally{this.disabled=false;this.textContent='运行规则 + AI 核验'}
+};
+async function loadQueue(){
+  try{
+    const d=await api('/api/governance/review/queue?status=pending&limit=100');
+    $('queueBox').innerHTML=d.queue.length?`<table><thead><tr><th>记录ID</th><th>优先级</th><th>AI分</th><th>不确定性</th><th>归档结果</th><th>操作</th></tr></thead><tbody>`+
+      d.queue.map(q=>`<tr><td>#${q.item_id}</td><td>${q.priority==='high'?'<span class="pill rejected">高</span>':q.priority==='low'?'<span class="pill auto">低</span>':'中'}</td><td>${Number(q.ai_score).toFixed(1)}</td><td>${Number(q.uncertainty||0.5).toFixed(3)}</td><td>${q.archived_pattern_id?`<a href="/?pattern=${q.archived_pattern_id}" target="_blank">正式区 #${q.archived_pattern_id}</a>`:'—'}</td><td><button class="btn ghost" onclick="openDetail(${q.item_id},${q.queue_id})">查看</button></td></tr>`).join('')+
+      `</tbody></table>`:'<div class="empty">队列为空 —— 先采集并运行核验</div>';
+  }catch(e){}
+}
+$('btnRefreshQueue').onclick=loadQueue;
+window.openDetail=async function(itemId,queueId){
+  try{
+    const d=await api('/api/governance/review/detail/'+itemId);
+    $('detailCard').style.display='block';$('detailId').textContent='# '+itemId;
+    const n=d.normalized||{};
+    const hits=(d.rule_hits||[]).filter(h=>h.hit).map(h=>`<tr><td>${esc(h.rule_code)}</td><td>${esc(h.detail)}</td></tr>`).join('');
+    const scores=(d.ai_scores||[]).map(s=>`<tr><td>${esc(s.item_code)}</td><td>${Number(s.score).toFixed(1)}</td><td>${esc(s.engine)}</td><td>${esc(s.detail)}</td></tr>`).join('');
+    const doubts=(d.ai_scores||[]).filter(s=>s.engine==='unavailable').map(s=>`<div class="doubt">${esc(s.item_code)}：${esc(s.detail)}</div>`).join('');
+    const link=d.archived_pattern_id?`<a href="/?pattern=${d.archived_pattern_id}" target="_blank">查看正式区 #${d.archived_pattern_id}</a>`:'尚未归档';
+    const pii=(n.pii_types||[]);
+    const parserMeta=n.parser||{};
+    const conf=Object.entries(parserMeta.field_confidence||{}).map(([k,v])=>k+' '+Number(v).toFixed(2)).join(' · ');
+    const parserNote=parserMeta.engine?`<div class="doubt">解析器 ${esc(parserMeta.engine)} · 模板 ${esc(parserMeta.profile||'adaptive')}${parserMeta.dynamic_shell?' · <b>疑似动态渲染页</b>':''}${(parserMeta.low_confidence||[]).length?' · 低置信：'+esc(parserMeta.low_confidence.join('、')):''}${(parserMeta.missing||[]).length?' · 缺失：'+esc(parserMeta.missing.join('、')):''}${conf?' · 置信度：'+esc(conf):''}</div>`:'';
+    $('detailBox').innerHTML=`
+      <div class="kv" style="margin-bottom:12px">
+        <p>纹样名称：<b>${esc(n.name||'—')}</b>　民族：<b>${esc(n.ethnicity||'—')}</b>　地区：<b>${esc(n.region||'—')}</b></p>
+        <p>来源：<b>${esc(n.source_url||'—')}</b>　授权：<b>${esc(n.license_type||'—')}</b>　快照哈希：<b>${esc((n.snapshot_hash||'').slice(0,16))}…</b></p>
+        <p>描述：<b>${esc(n.description||'—')}</b>　归档状态：<b>${link}</b></p>
+        <p>脱敏：<b>${n.desensitized?'已脱敏':'未标记'}</b>${pii.length?' · 命中类型：<b>'+esc(pii.join('、'))+'</b>（原文不落库，R7 仍会硬拒）':' · 未命中 PII'}</p>
+      </div>
+      ${parserNote}
+      <p class="kv" style="margin:10px 0 4px"><b>规则命中</b></p>
+      ${hits?`<table><tbody>${hits}</tbody></table>`:'<div class="kv">无命中</div>'}
+      <p class="kv" style="margin:12px 0 4px"><b>AI 评分</b></p>
+      ${scores?`<table><thead><tr><th>项</th><th>分</th><th>引擎</th><th>判据</th></tr></thead><tbody>${scores}</tbody></table>`:'<div class="kv">无评分</div>'}
+      ${doubts?`<p class="kv" style="margin:10px 0 2px"><b>AI 疑点（依赖降级，未虚构分数）</b></p>${doubts}`:''}
+      <div class="row" style="margin-top:18px">
+        <button class="btn" onclick="decide(${queueId},'approve')">通过 (Y)</button>
+        <button class="btn ghost" onclick="decide(${queueId},'revise_approve')">修正后通过 (E)</button>
+        <button class="btn danger" onclick="decide(${queueId},'reject','source_untrusted')">驳回 (N)</button>
+        <button class="btn ghost" onclick="decide(${queueId},'escalate','duplicate')">转疑难</button>
+      </div>`;
+    $('detailCard').scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){}
+};
+let deciding=false;
+window.decide=async function(qid,action,reason){
+  if(deciding)return;             // 防重复提交：双击只生效一次
+  deciding=true;
+  try{await api('/api/governance/review/decide',{method:'POST',body:JSON.stringify({queue_id:qid,action,reason_code:reason||''})});
+    showMsg('核验已提交：'+action);$('detailCard').style.display='none';loadQueue();loadDash();loadItems();
+  }catch(e){}finally{deciding=false}
+};
+document.addEventListener('keydown',e=>{
+  // ★ 正在输入时不抢键：否则在「修改理由」里打 y / n 会误触发通过或驳回
+  const t=e.target||{};
+  if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')||t.isContentEditable)return;
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if($('detailCard').style.display==='none'||$('loginScreen').style.display!=='none')return;
+  const btn=[...document.querySelectorAll('#detailBox button')];
+  if(e.key==='y'||e.key==='Y')btn.find(x=>x.textContent.includes('通过 (Y)'))?.click();
+  if(e.key==='n'||e.key==='N')btn.find(x=>x.textContent.includes('驳回'))?.click();
+});
+
+// ===== 归档 =====
+$('btnArchive').onclick=async function(){
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 归档中…';
+  try{const d=await api('/api/governance/archive',{method:'POST',body:JSON.stringify({note:'管理员后台归档'})});
+    showMsg(`归档完成：批次 ${d.batch_no} · 入库 ${d.archived} · 去重 ${d.duplicates} · 失败 ${d.failed}`);loadBatches();loadItems();loadDash();
+  }catch(e){}finally{this.disabled=false;this.textContent='按批次归档'}
+};
+async function loadBatches(){
+  try{const d=await api('/api/governance/batches');
+    $('batchBox').innerHTML=d.length?`<table><thead><tr><th>批次号</th><th>扫描</th><th>入库</th><th>去重</th><th>失败</th><th>操作</th></tr></thead><tbody>`+
+      d.map(b=>`<tr><td><code>${esc(b.batch_no)}</code></td><td>${b.scanned}</td><td>${b.new_records}</td><td>${b.duplicates}</td><td>${b.failed}</td><td><button class="btn danger" onclick="doRollback(${b.id})">软删除回滚</button></td></tr>`).join('')+
+      `</tbody></table>`:'<div class="empty">暂无归档批次</div>';
+  }catch(e){}
+}
+window.doRollback=async function(id){
+  if(!confirm('确认回滚该批次？将置 display=0 软删除，不物理删除。'))return;
+  try{const d=await api('/api/governance/rollback',{method:'POST',body:JSON.stringify({batch_id:id})});
+    showMsg(`已回滚 ${d.rolled_back} 条（软删除）`);loadBatches();loadItems();loadDash();
+  }catch(e){}
+};
+
+// ===== 采集记录 =====
+async function loadItems(){
+  try{const st=$('itemStatus').value;const d=await api('/api/governance/items?limit=200'+(st?'&status='+encodeURIComponent(st):''));
+    $('itemsBox').innerHTML=d.items.length?`<div class="kv" style="margin-bottom:8px">最近 ${d.items.length} 条（单次最多显示 200 条，按时间倒序）</div><table><thead><tr><th>ID</th><th>URL</th><th>状态</th><th>失败原因</th><th>采集时间</th></tr></thead><tbody>`+
+      d.items.map(i=>`<tr><td>#${i.item_id}</td><td style="max-width:360px;word-break:break-all">${esc(i.url)}</td><td>${pill(i.status)}</td><td>${esc(i.fail_reason||'—')}</td><td>${esc(i.collected_at)}</td></tr>`).join('')+
+      `</tbody></table>`:'<div class="empty">暂无采集记录</div>';
+  }catch(e){}
+}
+$('btnRefreshItems').onclick=loadItems;
+$('itemStatus').onchange=loadItems;
+
+// ===== 主动学习 =====
+async function loadAL(){
+  try{
+    const d=await api('/api/governance/al/status');
+    const modeLabel={cold:'冷启动',centroid:'单类质心',logistic:'逻辑回归'}[d.mode]||d.mode;
+    $('alStats').innerHTML=[['当前模式',modeLabel],['模型版本','v'+d.model_version],['真实标注数',d.feedback_total],
+      ['正/负样本',d.n_pos+' / '+d.n_neg],['策展参照集',d.centroid_n],['特征维度',d.feature_dim]]
+      .map(c=>`<div class="stat"><div class="n" style="font-size:20px">${esc(c[1])}</div><div class="l">${c[0]}</div></div>`).join('');
+    const need=Math.max(0,(d.min_feedback||0)-(d.feedback_total||0));
+    const curve0=d.curve||[];
+    $('alHint').textContent=d.mode==='logistic'?`逻辑回归 v${d.model_version}，留出准确率 ${(curve0.length?curve0[curve0.length-1].holdout_acc:0)}%`:`再积累 ${need} 条真实标注即可训练分类器`;
+    renderCurve(d.curve||[]);
+    const q=await api('/api/governance/review/queue?status=pending&limit=20');
+    $('alQueueBox').innerHTML=`<p class="kv" style="margin-bottom:10px"><b>不确定性排序预览</b></p>`+(q.queue.length?`<table><thead><tr><th>记录</th><th>不确定性</th><th>模型通过概率</th><th>模式</th></tr></thead><tbody>`+
+      q.queue.map(x=>`<tr><td>#${x.item_id}</td><td>${Number(x.uncertainty||0.5).toFixed(3)}</td><td>${Number(x.model_pass||0.5).toFixed(3)}</td><td>${esc(x.model_mode||'—')}</td></tr>`).join('')+`</tbody></table>`:'<div class="empty">暂无待核验样本</div>');
+  }catch(e){}
+}
+function renderCurve(curve){
+  const cv=$('alCurveChart');
+  if(typeof Chart==='undefined'){$('alCurveNote').textContent='图表组件未加载，无法绘制曲线';return}
+  if(STATE.alChart){STATE.alChart.destroy();STATE.alChart=null}
+  $('alCurveNote').textContent=curve.length?`共 ${curve.length} 次真实训练，小样本准确率仅作趋势参考。`:'样本不足时不训练、不编造曲线。';
+  if(!curve.length)return;
+  STATE.alChart=new Chart(cv,{type:'line',data:{labels:curve.map(p=>'v'+p.version+' (n='+p.n+')'),
+    datasets:[{label:'留出准确率 %',data:curve.map(p=>p.holdout_acc),borderColor:'#B8423A',backgroundColor:'rgba(184,66,58,.08)',fill:true,tension:.2,pointRadius:4}]},
+    options:{responsive:true,plugins:{legend:{display:true}},scales:{y:{beginAtZero:true,max:100,title:{display:true,text:'准确率 %'}}}}});
+}
+$('btnAlTrain').onclick=async function(){
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 训练中…';
+  try{const d=await api('/api/governance/al/train',{method:'POST',body:JSON.stringify({})});
+    showMsg(d.mode==='logistic'?`训练完成：逻辑回归 v${d.model_version}，留出准确率 ${d.holdout_acc}%`:`样本不足（${d.feedback_total}/${d.min_feedback}），保持${d.mode}`);loadAL();
+  }catch(e){}finally{this.disabled=false;this.textContent='训练模型'}
+};
+$('btnAlRefresh').onclick=loadAL;
+
+// ===== 统一素材库 =====
+function intakeArgs(){
+  const eth=$('intakeEthnics').value.trim();
+  return {source_root:$('intakeRoot').value.trim(),ethnics:eth?eth.split(/[,，]/).map(s=>s.trim()).filter(Boolean):null,limit:+$('intakeLimit').value||20};
+}
+$('btnIntakeScan').onclick=async function(){
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 扫描中…';
+  try{const d=await api('/api/governance/intake/scan',{method:'POST',body:JSON.stringify(intakeArgs())});
+    $('intakeStatus').textContent=`可导入 ${d.candidate_count} 条，跳过 ${d.skipped_count} 条（已入库/重复）`;
+    const rows=(d.candidate_sample||[]).map(c=>`<tr><td>${esc(c.original_path)}</td><td>${esc(c.ethnicity)}</td><td>${esc(c.source_url||'(无来源URL)')}</td><td>${c.has_manifest?'有清单':'<span class="pill manual">无清单·转人工</span>'}</td></tr>`).join('');
+    const sk=(d.skipped_reason_sample||[]).map(s=>`<tr><td>${esc(s.file)}</td><td>${esc(s.reason)}</td><td>${s.pattern_id||'—'}</td></tr>`).join('');
+    $('intakeResult').innerHTML=`<p class="kv" style="margin-bottom:6px"><b>待导入样本</b>（最多显示10条）</p>`+
+      (rows?`<table><thead><tr><th>文件</th><th>民族</th><th>来源URL</th><th>清单</th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty">无待导入素材（可能都已入库）</div>')+
+      (sk?`<p class="kv" style="margin:14px 0 6px"><b>已跳过样本</b>（历史数据零改动）</p><table><thead><tr><th>文件</th><th>原因</th><th>原ID</th></tr></thead><tbody>${sk}</tbody></table>`:'');
+  }catch(e){}finally{this.disabled=false;this.textContent='① 预演扫描'}
+};
+$('btnIntakeApply').onclick=async function(){
+  if(!confirm('确认把扫描到的素材送入采集区？已入库的会自动跳过。'))return;
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 导入中…';
+  try{const d=await api('/api/governance/intake/apply',{method:'POST',body:JSON.stringify(intakeArgs())});
+    showMsg(`已送入采集区 ${d.intaked} 条，跳过 ${d.skipped} 条，失败 ${(d.failed||[]).length} 条。`);loadItems();loadDash();
+  }catch(e){}finally{this.disabled=false;this.textContent='② 送入采集区'}
+};
+async function loadAssets(){
+  try{
+    const [s,d]=await Promise.all([api('/api/governance/assets/stats'),api('/api/governance/assets/list?limit=60&offset='+STATE.assetOffset)]);
+    $('assetStats').innerHTML=[['图片总数',s.total],['已入库',(s.by_status||{})['已入库']||0],['未入库',(s.by_status||{})['未入库']||0],['民族类数',Object.keys(s.by_ethnicity||{}).length]]
+      .map(c=>`<div class="stat"><div class="n">${c[1]}</div><div class="l">${c[0]}</div></div>`).join('');
+    $('assetHint').textContent='民族分布：'+Object.entries(s.by_ethnicity||{}).map(([k,v])=>k+' '+v).join(' · ');
+    const sel=$('assetEthnic');if(sel.options.length<=1)d.ethnicities.forEach(e=>{const o=document.createElement('option');o.value=e;o.textContent=e;sel.appendChild(o)});
+    renderAssets(d.assets);
+  }catch(e){}
+}
+function renderAssets(rows){
+  if(!rows.length){$('assetGrid').innerHTML='<div class="empty">该条件下暂无图片</div>';$('assetPager').textContent='';return}
+  $('assetGrid').innerHTML=rows.map(a=>{
+    const badge=a.in_formal?'<span class="badge">已入库 #'+a.pattern_id+'</span>':'<span class="badge out">未入库</span>';
+    return `<div class="asset-card"><a href="${esc(a.url)}" target="_blank"><img loading="lazy" src="${esc(a.url)}" alt="${esc(a.rel_path)}"></a>${badge}<div class="meta" title="${esc(a.rel_path)}">${esc(a.ethnicity)} · ${esc(a.rel_path.split('/').pop())}</div></div>`;
+  }).join('');
+  $('assetPager').innerHTML=`显示 ${STATE.assetOffset+1}–${STATE.assetOffset+rows.length} 张 · <button class="btn ghost" ${STATE.assetOffset<=0?'disabled':''} onclick="assetPage(-1)">上一页</button> <button class="btn ghost" ${rows.length<60?'disabled':''} onclick="assetPage(1)">下一页</button>`;
+}
+window.assetPage=function(dir){STATE.assetOffset=Math.max(0,STATE.assetOffset+dir*60);filterAssets()};
+async function filterAssets(){
+  const p=new URLSearchParams({limit:60,offset:STATE.assetOffset});
+  const eth=$('assetEthnic').value,grp=$('assetGroup').value,formal=$('assetFormal').value;
+  if(eth)p.set('ethnicity',eth);if(grp)p.set('source_group',grp);if(formal!=='')p.set('in_formal',formal);
+  try{const d=await api('/api/governance/assets/list?'+p.toString());renderAssets(d.assets)}catch(e){}
+}
+$('btnAssetFilter').onclick=function(){STATE.assetOffset=0;filterAssets()};
+$('btnAssetRescan').onclick=async function(){
+  this.disabled=true;this.innerHTML='<span class="spin"></span> 扫描中…';
+  try{const d=await api('/api/governance/assets/rescan',{method:'POST',body:JSON.stringify({hash_files:false})});
+    showMsg(`扫描完成：${d.scanned} 张，新增 ${d.added}，更新 ${d.updated}`);loadAssets();
+  }catch(e){}finally{this.disabled=false;this.textContent='重新扫描索引'}
+};
+
+showLogin();
+</script>
+</body>
+</html>
