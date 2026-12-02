@@ -1,0 +1,76 @@
+{
+  "sample": true,
+  "_note": "全部为人工构造的演示数据，非任何真实网站的采集结果。用于跑通采集→核验→入库→检索全链路。",
+  "items": [
+    {
+      "url": "https://example.org/ich-patterns/butterfly-mother",
+      "http_status": 200,
+      "html": "<html><body><h1 class='title'>蝴蝶妈妈纹</h1><span class='category'>图腾纹</span><span class='ethnicity'>苗族</span><span class='region'>贵州黔东南</span><div class='desc'>苗族创世神话中的蝴蝶图腾，常见于百鸟衣刺绣，寓意生命繁衍与族群起源。</div><img class='hero' src='/img/butterfly.webp'/></body></html>",
+      "name": "蝴蝶妈妈纹",
+      "category": "图腾纹",
+      "ethnicity": "苗族",
+      "village": "西江千户苗寨",
+      "craft": "刺绣",
+      "region": "贵州黔东南",
+      "description": "苗族创世神话中的蝴蝶图腾，常见于百鸟衣刺绣，寓意生命繁衍与族群起源。",
+      "meaning": "生命繁衍、族群起源",
+      "features": "蝴蝶,图腾,百鸟衣",
+      "image": "/images/demo/butterfly.webp",
+      "endangered": 0,
+      "collect_date": "2026-11-17",
+      "license_type": "public"
+    },
+    {
+      "url": "https://example.org/ich-patterns/sunbird",
+      "http_status": 200,
+      "html": "<html><body><h1 class='title'>太阳鸟纹</h1><span class='category'>动物纹</span><span class='ethnicity'>布依族</span><span class='region'>贵州黔南</span><div class='desc'>布依族蜡染中的太阳鸟形象，象征光明与丰收。</div></body></html>",
+      "name": "太阳鸟纹",
+      "category": "动物纹",
+      "ethnicity": "布依族",
+      "craft": "蜡染",
+      "region": "贵州黔南",
+      "description": "布依族蜡染中的太阳鸟形象，象征光明与丰收。",
+      "meaning": "光明、丰收",
+      "features": "太阳鸟,蜡染",
+      "image": "/images/demo/sunbird.webp",
+      "endangered": 0,
+      "collect_date": "2026-11-17",
+      "license_type": "public"
+    },
+    {
+      "url": "https://example.org/ich-patterns/incomplete-no-region",
+      "http_status": 200,
+      "html": "<html><body><h1 class='title'>几何回纹（缺字段样本）</h1><span class='ethnicity'>水族</span></body></html>",
+      "name": "几何回纹（缺字段样本）",
+      "ethnicity": "水族",
+      "description": "故意缺少 category / region / source_url 之外的字段，用于触发 R3 字段完整性规则。",
+      "image": "",
+      "license_type": "public"
+    },
+    {
+      "url": "https://example.org/ich-patterns/limited-no-license",
+      "http_status": 200,
+      "html": "<html><body><h1 class='title'>铜鼓纹（授权缺失样本）</h1></body></html>",
+      "name": "铜鼓纹（授权缺失样本）",
+      "category": "图腾纹",
+      "ethnicity": "壮族",
+      "region": "广西",
+      "description": "license_type 为 limited 但无授权凭据，应降级 forbidden 并被拒。",
+      "image": "/images/demo/bronze-drum.webp",
+      "license_type": "limited",
+      "license_note": ""
+    },
+    {
+      "url": "https://example.org/ich-patterns/personal-info",
+      "http_status": 200,
+      "html": "<html><body><h1 class='title'>传承人纹样（敏感信息样本）</h1></body></html>",
+      "name": "传承人纹样（敏感信息样本）",
+      "category": "植物纹",
+      "ethnicity": "侗族",
+      "region": "贵州",
+      "description": "联系人：张三 电话 13800138000 身份证 110101199001011234，用于触发 R7 敏感信息拦截。",
+      "image": "/images/demo/plant.webp",
+      "license_type": "public"
+    }
+  ]
+}

@@ -80,18 +80,26 @@ INT_FIELDS = ("id", "price", "completeness")
 # 12 处同步读取 patternData 的老代码，历史上把全量 26 字段都注入进 HTML。
 # 商业化后「草稿 / 未确权档案的完整描述出现在公开页面源码里」不合适。
 #
-# 三种策略由 PATTERN_HIDDEN_MODE 控制，默认 full —— 保持既有页面零变化：
-#   full    全量 26 字段（兼容首页精选 / 濒危区 / 3D 下拉 / 导出全部 / AI 版样库）
+# 三种策略由 PATTERN_HIDDEN_MODE 控制：
+#   full    全量 26 字段（含隐藏记录，历史口径）
 #   compact 隐藏记录保留检索与展示必需字段，其余长文本 / 溯源细节留空
-#   strict  完全不注入隐藏记录（首页精选、3D 下拉、导出全部会随之改变，
-#           切换前必须先确认这 6 处业务口径）
+#   strict  完全不注入隐藏记录（**当前默认**）
 #
-# strict 是留给业务确认后的开关，不是默认值；compact 可无损启用。
-# ---------------------------------------------------------------------------
+# ★ 2026-11-18 口径变更：默认由 full 改为 strict。
+#   原因：管理员在后台把一条纹样设为「隐藏」(display=0) 之后，首页仍在完整展示它——
+#   下架操作在公开页面不生效，这在产品语义上是错的，也把未确权档案的全文
+#   暴露在了公开页面的源码里。
+#
+# ★ 切到 strict 的实际影响（已实测，非估计）：
+#       注入条数  2889 → 2228      濒危区 4 → 3 条
+#       民族下拉  47 → 9 个         产地筛选 28 → 12
+#   这些都是「隐藏记录本来就不该出现在公开页面」的应有结果。
+#   若某天需要让某些记录重新出现在首页，正确做法是把它的 display 置 1（重新公开），
+#   而不是切回 full 把 661 条隐藏记录一起放出来。
 HIDDEN_MODES = ("full", "compact", "strict")
-HIDDEN_MODE = (os.getenv("PATTERN_HIDDEN_MODE") or "full").strip().lower()
+HIDDEN_MODE = (os.getenv("PATTERN_HIDDEN_MODE") or "strict").strip().lower()
 if HIDDEN_MODE not in HIDDEN_MODES:
-    HIDDEN_MODE = "full"
+    HIDDEN_MODE = "strict"
 
 # ---------------------------------------------------------------------------
 # ★ Phase 0 规模化阀门：内联注入的纹样条数上限。
@@ -220,6 +228,61 @@ def load_front_records(include_hidden=True, hidden_mode=None):
     return rows
 
 
+def build_stats():
+    """首页对外数字的唯一来源（全库口径）。
+
+    ★ 为什么口径是「全库」而不是「可见」：
+      首页要回答的是「我们收录了多少、覆盖多少民族、多少濒危」，
+      这是档案体量；「已开放浏览多少条」是另一层信息，作为小字并列给出。
+      两者混用才会自相矛盾（原来 458 无来源、47 用全库、34% 用过期分母）。
+    ★ 为什么单独查 SQL 而不从 records 算：strict 模式下 records 只有可见集，
+      直接从它算会把 2889 算成 2228、47 民族算成 9。
+    ★ 失败一律降级为 None，前端保留 HTML 里的静态兜底值，绝不让首页 500。
+    """
+    stats = {"total": None, "visible": None, "ethnicTotal": None,
+             "ethnicVisible": None, "endangered": None, "endangeredRate": None,
+             "traceable": None, "sourceCount": None, "copyrightDone": None}
+    try:
+        import db.store as store
+        row = store.q1(
+            "SELECT COUNT(*) AS total, "
+            "COALESCE(SUM(CASE WHEN display != 0 THEN 1 ELSE 0 END), 0) AS visible, "
+            "COALESCE(SUM(CASE WHEN endangered = 1 THEN 1 ELSE 0 END), 0) AS endangered, "
+            "COALESCE(SUM(CASE WHEN copywrite_status = 'completed' THEN 1 ELSE 0 END), 0) "
+            "       AS copyright_done, "
+            "COUNT(DISTINCT CASE WHEN TRIM(COALESCE(ethnicity, '')) <> '' "
+            "                   THEN TRIM(ethnicity) END) AS ethnic_total, "
+            "COUNT(DISTINCT CASE WHEN display != 0 AND TRIM(COALESCE(ethnicity, '')) <> '' "
+            "                   THEN TRIM(ethnicity) END) AS ethnic_visible "
+            "FROM pattern") or {}
+        total = int(row.get("total") or 0)
+        stats.update({
+            "total": total,
+            "visible": int(row.get("visible") or 0),
+            "ethnicTotal": int(row.get("ethnic_total") or 0),
+            "ethnicVisible": int(row.get("ethnic_visible") or 0),
+            "endangered": int(row.get("endangered") or 0),
+            "endangeredRate": round(int(row.get("endangered") or 0) * 100.0 / total, 1)
+                              if total else 0.0,
+            # ★ 首页原来写「版权登记 15」，库内 copywrite_status='completed' 只有 3 条。
+            #   这个数字是对外的权属陈述，必须用库内真值。
+            "copyrightDone": int(row.get("copyright_done") or 0),
+        })
+    except Exception as exc:  # noqa: BLE001
+        print("[warn] 首页统计（pattern）失败，前端用静态兜底：%s" % exc)
+    # 溯源覆盖：有 pattern_source 记录的纹样数（治理库才有这张表，缺表不算错）
+    try:
+        import db.store as store
+        stats["traceable"] = int(store.q1(
+            "SELECT COUNT(DISTINCT pattern_id) AS n FROM pattern_source "
+            "WHERE pattern_id > 0")["n"])
+        stats["sourceCount"] = int(store.q1(
+            "SELECT COUNT(*) AS n FROM crawl_source WHERE enabled = 1")["n"])
+    except Exception as exc:  # noqa: BLE001
+        print("[info] 首页统计（溯源/源站）不可用，留空：%s" % exc)
+    return stats
+
+
 def build_payload(hidden_mode=None):
     """
     生成注入用的完整载荷。
@@ -228,7 +291,7 @@ def build_payload(hidden_mode=None):
         records  —— 纹样（前端 patternData 用，受 PATTERN_HIDDEN_MODE 影响，
                    并受 PATTERN_INJECT_LIMIT 条数上限约束）
         snapshot —— 压缩快照（库不可用时的降级用）
-        meta     —— 条数 / 哈希 / 时间戳（一致性校验用）
+        meta     —— 条数 / 哈希 / 时间戳（一致性校验用）+ stats（首页对外数字）
     """
     mode = (hidden_mode or HIDDEN_MODE)
     all_records = load_front_records(include_hidden=True, hidden_mode=mode)
@@ -243,6 +306,7 @@ def build_payload(hidden_mode=None):
         "visibleCount": sum(1 for r in all_records if r.get("display")),
         "ethnicCount": len({r.get("ethnicity") for r in all_records if r.get("ethnicity")}),
         "categoryCount": len({r.get("category") for r in all_records if r.get("category")}),
+        "stats": build_stats(),
         # 内容哈希：前端可与 /api/search/health 的值比对。
         # 上限开启时哈希只覆盖注入的那部分，离线兜底自洽即可。
         "hash": data_hash(records),
@@ -260,16 +324,24 @@ _PAYLOAD_LOCK = threading.Lock()
 
 
 def payload_signature():
-    """轻量数据指纹：条数 + 最近更新时间。
+    """轻量数据指纹：总条数 + 可见条数 + 最近更新时间。
 
     ★ 不能只看文件 mtime：SQLite WAL 模式下写入先进 -wal，主库 mtime 可能不变；
       也不能只看条数：改一条已有纹样的内容不会改变条数。
       upsert_pattern() 每次写都会刷新 updated_at，所以两者组合能捕获增删改。
+
+    ★ 为什么还要 `visible`（display != 0 的条数）：
+      后台改纹样会顺手写 updated_at，但运维用 SQL 直接下架
+      （`UPDATE pattern SET display=0 WHERE id=…`）通常不会动 updated_at。
+      少了这一维，签名不变 → 首页缓存不失效 → 下架后首页照旧显示，
+      而且要等到下一次有任何改动才「突然」生效，排查起来极其费劲。
     """
     import db.store as store
-    row = store.q1("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS t "
+    row = store.q1("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS t, "
+                   "COALESCE(SUM(CASE WHEN display != 0 THEN 1 ELSE 0 END), 0) AS v "
                    "FROM pattern") or {}
-    return (int(row.get("n") or 0), str(row.get("t") or ""))
+    return (int(row.get("n") or 0), str(row.get("t") or ""),
+            int(row.get("v") or 0))
 
 
 def cached_payload():

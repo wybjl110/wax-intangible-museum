@@ -1,0 +1,18 @@
+# 源站配置 —— 依据《数据源网站与版权协议调研》参考网站汇总表 第 6 项
+# 授权口径：官方文博平台，公开浏览；高清原图受馆藏版权约束，不采
+code: chnmuseum
+name: 中国国家博物馆
+base_url: https://www.chnmuseum.cn
+level: L1
+license_type: limited
+license_note: |
+  官方文博平台，公开藏品库与数字展厅提供规范的基础信息与溯源资料。
+  高清原图受馆藏版权约束，不在采集范围；本项目只取公开文字字段与缩略图地址。
+  商用需另行取得授权，平台不提供线上自助授权。
+robots_url: https://www.chnmuseum.cn/robots.txt
+interval_min: 3.0
+interval_max: 5.0
+daily_quota: 400          # 首月试采配额；稳定后按 LEVEL_POLICY(L1)=800 调整
+field_map:
+  profile: adaptive
+  fields: {}

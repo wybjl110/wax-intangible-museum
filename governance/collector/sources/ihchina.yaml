@@ -1,0 +1,100 @@
+# 源站配置 —— 中国非物质文化遗产网（国家级官方平台）
+# 授权口径：页面内容为官方发布，图片版权归原著作权人；未获书面授权不下载原图
+# 采集口径：只入库项目名录字段与正文，图片字段显式留空（该站详情页无项目图，
+#           页面上的图全是站徽与装饰图，宁缺勿错）
+code: ihchina
+name: 中国非物质文化遗产网（L1 国家级）
+base_url: https://www.ihchina.cn
+level: L1
+license_type: limited
+license_note: |
+  国家级非遗官方平台；页面内容多为官方发布，图片版权归原著作权人。
+  入库前逐条核验页面声明，未获书面授权不下载原图，仅存缩略图与来源链接。
+robots_url: https://www.ihchina.cn/robots.txt
+interval_min: 3.0
+interval_max: 5.0
+daily_quota: 800
+
+# 入口 = 索引接口（不是 HTML 列表页）。索引展开后产出 project_details/{id}.html
+# category_id=16 是「国家级项目名录」数据集（3610 条，记录完整）；
+# 不带 category_id 会混入「传统工艺振兴目录」条目（624 条，表格字段多为空）——
+# 那批记录只有名称和申报单位，采进来只会浪费人工复核。
+list_urls:
+  - https://www.ihchina.cn/getProject.html?province=&rx_time=&type=&cate=&keywords=&category_id=16&limit=10&p=1
+
+# 索引 → 详情 URL：一次请求出 10 个 id，page_to=auto 用返回的 total_pages 决定翻到第几页
+list:
+  kind: json
+  items_path: list
+  id_field: id
+  item_url: https://www.ihchina.cn/project_details/{id}.html
+  page_param: p
+  page_from: 1
+  page_to: auto
+  max_items: 500
+
+# 索引自己翻页，详情地址不再做分页展开
+paging:
+  kind: none
+
+incremental:
+  mode: skip_existing
+
+# 详情页字段：全部走显式选择器，禁止自适应回退。
+# 该站的标签表格是「标签：值」单行文本（如 所属地区：贵州省），
+# 空值页会退化成「所属地区： 类型：」，故用负向断言避免把下一个标签当值。
+field_map:
+  profile: museum
+  fields:
+    name:
+      selectors:
+        - div.h30
+        - selector: title
+          pattern: "^(.+?)\\s*-\\s*中国非物质文化遗产网"
+    region:
+      selector: div.table
+      pattern: "所属地区：\\s*(?![^：\\s]{2,8}：)([^\\s<]+)"
+      no_fallback: true
+    category:
+      selector: div.table
+      pattern: "类别：\\s*(?![^：\\s]{2,8}：)([^\\s<]+)"
+      no_fallback: true
+    batch:
+      selector: div.table
+      pattern: "公布时间：\\s*(?![^：\\s]{2,8}：)([^\\s<()][^\\s<]*)"
+      no_fallback: true
+    project_no:
+      selector: div.table
+      pattern: "项目编号：\\s*(?![^：\\s]{2,8}：)([^\\s<]+)"
+      no_fallback: true
+    project_seq:
+      selector: div.table
+      pattern: "项目序号：\\s*(?![^：\\s]{2,8}：)([^\\s<]+)"
+      no_fallback: true
+    project_type:
+      selector: div.table
+      pattern: "类型：\\s*(?![^：\\s]{2,8}：)([^\\s<]+)"
+      no_fallback: true
+    application_unit:
+      selector: div.table
+      pattern: "申报地区或单位：\\s*(?![^：\\s]{2,8}：)([^\\s<]+)"
+      no_fallback: true
+    protection_unit:
+      selector: div.table
+      pattern: "保护单位：\\s*(?![^：\\s]{2,8}：)([^\\s<]+)"
+      no_fallback: true
+    # 正文：抽不到就空，绝不用 meta description（那是站点模板文案）
+    description:
+      selector: div.text div.p
+      no_fallback: true
+    # 传承人表里的「民族」列：只作线索字段，不冒充项目自身的民族归属
+    representative_ethnicities:
+      selector: div.inherit_xx2
+      pattern: "民族\\s*([\\u4e00-\\u9fa5]{1,8}族)"
+      no_fallback: true
+    # 该站详情页只有站徽与装饰图，显式禁用，避免把 logo 当藏品图入库
+    image: false
+    craft: false
+    meaning: false
+    features: false
+    license_guess: false

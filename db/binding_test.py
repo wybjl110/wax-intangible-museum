@@ -9,7 +9,7 @@
     3. 库不可用时降级链路有效（页面不白屏）
     4. 占位符在页面里**唯一**（否则 replace 会打错位置）
 
-按项目约定（见 第二模型/README.md 第 4 节）：同一能力域的自检不另开散落的
+按项目约定（见 doll_style/README.md 第 4 节）：同一能力域的自检不另开散落的
 verify_*.py，而是与实现同目录成对命名。
 
 运行：python db/binding_test.py
@@ -54,9 +54,15 @@ def selftest():
     payload = binding.build_payload()
     records = payload["records"]
     meta = payload["meta"]
-    db_rows = store.q("SELECT * FROM pattern ORDER BY id")
-    ck("注入条数 = 库条数", len(records) == len(db_rows),
-       "注入 %d / 库 %d" % (len(records), len(db_rows)))
+    # 2026-11-18 起默认 strict：注入的是**可见集**（display != 0），
+    # 与公开列表/详情/检索同口径。含隐藏记录的全量只用于 full/compact 对照。
+    db_rows = store.q("SELECT * FROM pattern WHERE display != 0 ORDER BY id")
+    db_all = store.q("SELECT * FROM pattern ORDER BY id")
+    ck("注入条数 = 可见集条数（strict 默认口径）", len(records) == len(db_rows),
+       "注入 %d / 可见 %d / 全库 %d" % (len(records), len(db_rows), len(db_all)))
+    ck("可见集少于全库（说明隐藏记录确实被排除）",
+       len(db_rows) < len(db_all) or len(db_all) == 0,
+       "全库 %d / 可见 %d" % (len(db_all), len(db_rows)))
 
     # 逐条逐字段比对（只比前端实际使用的字段）
     diffs = []
@@ -111,8 +117,12 @@ def selftest():
     try:
         import ai_studio
         ai_records = ai_studio.load_pattern_records(force=True)
-        ck("ai_studio 版样数 = 库条数", len(ai_records) == len(db_rows),
-           "ai_studio %d / 库 %d" % (len(ai_records), len(db_rows)))
+        # AI 工坊是内部匹配用途，显式走 full（含隐藏记录）：
+        # 版样锚点阈值在全量上标定，不能跟着首页的 strict 口径缩水。
+        ck("ai_studio 版样数 = 全库（内部匹配用全量）",
+           len(ai_records) == len(db_all),
+           "ai_studio %d / 全库 %d / 可见 %d"
+           % (len(ai_records), len(db_all), len(db_rows)))
         ck("ai_studio 数据源是 db",
            (ai_studio.pattern_stats().get("sourceType") or "") == "db")
         if ai_records and db_rows:
@@ -152,7 +162,7 @@ def selftest():
         ck("响应里无未替换占位符", not any(t in html for t in TOKENS))
         ck("响应标记数据来自 db", "window.__PATTERN_SOURCE__ = 'db'" in html)
         m2 = re.search(r"const patternData = (\[.*?\]);\n", html, re.S)
-        ck("响应内 patternData 条数 = 库条数",
+        ck("响应内 patternData 条数 = 可见集条数",
            bool(m2) and len(json.loads(m2.group(1))) == len(db_rows))
     except Exception as exc:               # noqa: BLE001
         print("       [服务端校验异常] %s" % exc)
@@ -162,8 +172,12 @@ def selftest():
     full = binding.build_payload(hidden_mode="full")
     compact = binding.build_payload(hidden_mode="compact")
     strict = binding.build_payload(hidden_mode="strict")
-    ck("默认策略为 full（既有页面零变化）", binding.HIDDEN_MODE == "full")
-    ck("full 条数 = 库条数", len(full["records"]) == len(db_rows))
+    # 2026-11-18 口径变更：默认由 full 改为 strict —— 后台「隐藏」必须在首页生效
+    ck("默认策略为 strict（后台隐藏 = 首页下架）", binding.HIDDEN_MODE == "strict")
+    ck("环境变量可回退到 full/compact",
+       binding.HIDDEN_MODES == ("full", "compact", "strict"))
+    ck("full 条数 = 全库条数", len(full["records"]) == len(db_all),
+       "full %d / 全库 %d" % (len(full["records"]), len(db_all)))
     ck("compact 条数与 full 一致",
        len(compact["records"]) == len(full["records"]))
     ck("strict 条数 = 可见集",

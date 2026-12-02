@@ -1,0 +1,15 @@
+# 示例源站配置 —— L5 商业工坊演示（版权最不确定，只记 URL 不下载原图）
+code: example_workshop
+name: 示例·商业工坊（演示数据）
+base_url: https://example-shop.org/patterns
+level: L5
+license_type: limited                              # limited 需授权凭据，缺则降级 forbidden
+license_note: ''
+robots_url: https://example-shop.org/robots.txt
+interval_min: 10.0
+interval_max: 15.0
+daily_quota: 200
+sample_file: demo_patterns.json
+field_map:
+  name: "h1.title"
+  ethnicity: "span.ethnicity"

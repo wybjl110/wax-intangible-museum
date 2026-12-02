@@ -1,0 +1,112 @@
+# 源站配置 —— 依据《数据源网站与版权协议调研》参考网站汇总表 第 4 项
+# 授权口径：官方文博平台，公开浏览；高清原图多为馆藏版权，不采
+# 采集口径：纹样名称 / 品类 / 工艺 / 简介 / 缩略图地址
+code: silk_museum
+name: 中国丝绸博物馆
+base_url: https://www.chinasilkmuseum.com
+level: L1
+license_type: limited
+license_note: |
+  官方文博平台，公开藏品与纹样资料用于浏览与科普。
+  高清原图通常标注馆藏版权，不在采集范围；本项目只取公开文字字段与缩略图地址。
+  商用需另行取得授权，平台不提供线上自助授权。
+robots_url: https://www.chinasilkmuseum.com/robots.txt
+interval_min: 3.0
+interval_max: 5.0
+daily_quota: 400          # 首月试采配额；稳定后按 LEVEL_POLICY(L1)=800 调整
+
+# 入口 = 4 个藏品栏目列表页。
+# ★ 不收 list_302（「其他」）：那是个未分类杂项池，无法用 URL 判定品类，
+#   采进来只会让 category 字段空着，占配额不增值。
+list_urls:
+  - https://www.chinasilkmuseum.com/zggd/list_21.aspx   # 中国历代
+  - https://www.chinasilkmuseum.com/zgxd/list_22.aspx   # 中国当代
+  - https://www.chinasilkmuseum.com/xf/list_23.aspx     # 西方
+  - https://www.chinasilkmuseum.com/mzx/list_24.aspx    # 民族学
+
+# 列表页 → 详情页。分页走查询参数 `?page=N`，页码条里有「末页」链接（如 ?page=127），
+# 所以 page_to: auto 能读到真实总页数，不用人工写死上限。
+list:
+  kind: html
+  link_pattern: '/(?:zggd|zgxd|xf|mzx)/info_\d+\.aspx\?itemid=\d+'
+  page_param: page
+  page_from: 1
+  page_to: auto
+  max_items: 300
+
+paging:
+  kind: none
+
+incremental:
+  mode: skip_existing
+
+# 详情页字段：
+#   <div class="detail_h">名称</div>
+#   <div class="detail_time">2020-01-01</div>
+#   <div class="detail_text"><img src="....jpg">尺寸：… 时代：… 质地：… 描述：…</div>
+# 注意：页面上**没有**栏目文字可锚定（菜单五项不标当前项），
+#       category 只能从 URL 的栏目段取，再翻译成中文。
+field_map:
+  profile: museum
+  # ★ 字段「不适用」声明：该馆的中国历代/中国当代/西方三类藏品是丝绸文物
+  #   （暖耳、扇套、花边、商标），业务上没有「民族」「产地」概念 ——
+  #   描述里只有纹样寓意与针法。硬要它填等于编数据，判它「必填缺失」
+  #   等于用质量闸门否决整个源站。
+  #   声明后 R3 不再对这两项做必填校验，但**选择器照常运行**：
+  #   民族学(mzx)栏目标题里带族名的，仍然会被抽出来。
+  __not_applicable__: [ethnicity, region]
+  fields:
+    name:
+      selector: div.detail_h
+      no_fallback: true
+    collect_date:
+      selector: div.detail_time
+      no_fallback: true
+    image:
+      selector: div.detail_text img@src
+      no_fallback: true
+    category:
+      from: url
+      pattern: 'chinasilkmuseum\.com/(zggd|zgxd|xf|mzx)/'
+      map:
+        zggd: 中国历代
+        zgxd: 中国当代
+        xf: 西方
+        mzx: 民族学
+      no_fallback: true
+    # 「质地：丝」——负向断言防止空值页把下一个标签名当成值
+    craft:
+      selector: div.detail_text
+      pattern: '质地：\s*(?![^：\s]{2,8}：)([^\s<]+)'
+      no_fallback: true
+    # 正文有两种形态，依次兜底：
+    #   ① 带标签的：`尺寸：… 时代：… 质地：… 描述：正文`  → 取「描述：」之后
+    #   ② 只有标签没有「描述：」：`… 质地：丝 正文`       → 取「质地：」之后
+    #   ③ 整段就是正文（暖耳一类小件）：直接全文
+    # 三级都不做自适应回退，抽不到就是空。
+    description:
+      selectors:
+        - selector: div.detail_text
+          pattern: '描述：\s*([\s\S]+)'
+        - selector: div.detail_text
+          pattern: '质地：[^\s<]*\s*([\s\S]+)'
+        - selector: div.detail_text
+      no_fallback: true
+    # 民族 / 产地只从**标题**里取（「从江县贯洞女盛装（侗族）」），
+    # 不从正文猜：正文里出现的族名常是注释性的，容易张冠李戴。封闭词表只认全称。
+    ethnicity:
+      selector: div.detail_h
+      pattern: '(门巴族|珞巴族|维吾尔族|哈萨克族|柯尔克孜族|乌孜别克族|俄罗斯族|塔吉克族|塔塔尔族|布依族|朝鲜族|土家族|哈尼族|傈僳族|拉祜族|景颇族|达斡尔族|仫佬族|布朗族|撒拉族|毛南族|仡佬族|锡伯族|阿昌族|普米族|鄂温克族|德昂族|保安族|裕固族|独龙族|鄂伦春族|赫哲族|基诺族|蒙古族|回族|藏族|苗族|彝族|壮族|满族|侗族|瑶族|白族|傣族|黎族|佤族|畲族|高山族|水族|东乡族|纳西族|土族|羌族|怒族|京族|汉族)'
+      no_fallback: true
+    region:
+      selector: div.detail_h
+      pattern: '([\u4e00-\u9fa5]{2,6}(?:省|市|县|区|州))'
+      no_fallback: true
+    # 「尺寸／时代」两个值该站有，但 pattern 表里没有对应列，不硬塞进 features 冒充纹样特征
+    meaning: false
+    features: false
+    village: false
+    color: false
+    license_guess: false
+    # 该站正文末尾混有内联 JS，自适应会把它当授权声明抽出来 —— 显式禁掉
+    license_evidence: false

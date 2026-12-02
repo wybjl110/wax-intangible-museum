@@ -1,0 +1,85 @@
+# 源站配置 —— 依据《数据源网站与版权协议调研》参考网站汇总表 第 2 项
+# 授权口径：1 级（仅公开展示）；免费浏览，无付费授权；禁止篡改、未授权商用、二次分发牟利
+# 采集口径：仅名称 / 分类 / 简介 / 缩略图地址；不采高清原图（调研明确禁止）
+#
+# ★ base_url 必须写 www：站点自身所有链接都是 www 主机，
+#   而规则层 R6 做的是域名**完全匹配**，配成裸域会把每条记录判定为「跨域来源」
+#   直接硬拒（实测 4 条全被 R6 打掉）。
+# ★ 该站是 TRS CMS 的**文章型**站点，不是结构化的藏品种数据库：
+#    「项目名录」下每一批是 20 篇介绍文章（字段只有标题、正文、配图），
+#    没有「类别／批次／申报单位」这类可机读的表单字段。
+#    因此 category 显式留空 —— 把「国家级项目」塞进 category 会污染纹样品类筛选。
+code: gz_fwzx
+name: 贵州非物质文化遗产保护中心
+base_url: https://www.gzfwz.org.cn
+level: L2
+license_type: limited
+license_note: |
+  调研结论：1 级授权（仅公开展示），无直接商用授权，商用需一事一议。
+  禁止篡改非遗资料内容、未经授权商用、二次分发牟利。
+  本项目仅采集公开名录信息、纹样名称、分类标签、文化简介与缩略图地址。
+robots_url: https://www.gzfwz.org.cn/robots.txt
+interval_min: 2.0
+interval_max: 4.0
+daily_quota: 200          # 该站单批仅 20 篇、无分页，200 足够覆盖全部 10 批
+
+# 入口 = 国家级/省级项目名录的各批次栏目页（每批 20 篇，无分页）
+list_urls:
+  - https://www.gzfwz.org.cn/gjml/gjj/dypgy/      # 国家级 第一批
+  - https://www.gzfwz.org.cn/gjml/gjj/depgy/      # 国家级 第二批
+  - https://www.gzfwz.org.cn/gjml/gjj/dspgy/      # 国家级 第三批
+  - https://www.gzfwz.org.cn/gjml/gjj/dspgy_81449/ # 国家级 第四批
+  - https://www.gzfwz.org.cn/gjml/gjj/dwpgy/      # 国家级 第五批
+  - https://www.gzfwz.org.cn/gjml/sj/dypsy/       # 省级 第一批
+  - https://www.gzfwz.org.cn/gjml/sj/depsy/       # 省级 第二批
+  - https://www.gzfwz.org.cn/gjml/sj/dspsy/       # 省级 第三批
+  - https://www.gzfwz.org.cn/gjml/sj/dspsy_81455/ # 省级 第四批
+  - https://www.gzfwz.org.cn/gjml/sj/dwpsy/       # 省级 第五批
+
+# 列表页 → 文章页。栏目页一页放满 20 篇且**没有页码条**（实测无「共 N 页」也无「下一页」），
+# 因此不配分页参数，page_to 留空 = 只采入口页，不凭空猜页码。
+list:
+  kind: html
+  link_pattern: '/\d{6}/t\d{8}_\d+\.html'
+  max_items: 25
+
+paging:
+  kind: none
+
+incremental:
+  mode: skip_existing
+
+field_map:
+  profile: museum
+  fields:
+    name:
+      selector: div.Article_bt
+      no_fallback: true
+    # 正文容器 = div.Article_zw（不是 div.article：外层还套了「字号/打印/视力保护色」工具条，
+    # 取外层会把那堆控件文案和一段内联 JS 一起写进简介）
+    description:
+      selector: div.Article_zw
+      no_fallback: true
+    image:
+      selector: div.Article_zw img@src
+      no_fallback: true
+    # 民族只从**标题**取：标题几乎都以民族起头（「简明朴实记录生活的仡佬族民歌」）。
+    # 不从正文取 —— 正文是散文，先出现的族名往往是旁证（「与中原汉族…不谋而合」），
+    # 拿它当归属会张冠李戴，而 ethnicity 直接驱动民族筛选与 A3 一致性校验。
+    ethnicity:
+      selector: div.Article_bt
+      pattern: '(门巴族|珞巴族|维吾尔族|哈萨克族|柯尔克孜族|乌孜别克族|俄罗斯族|塔吉克族|塔塔尔族|布依族|朝鲜族|土家族|哈尼族|傈僳族|拉祜族|景颇族|达斡尔族|仫佬族|布朗族|撒拉族|毛南族|仡佬族|锡伯族|阿昌族|普米族|鄂温克族|德昂族|保安族|裕固族|独龙族|鄂伦春族|赫哲族|基诺族|蒙古族|回族|藏族|苗族|彝族|壮族|满族|侗族|瑶族|白族|傣族|黎族|佤族|畲族|高山族|水族|东乡族|纳西族|土族|羌族|怒族|京族|汉族)'
+      no_fallback: true
+    # 产地显式留空：实测正文里第一个行政区后缀会被散文动词吞掉
+    #（「当阳光照进威宁自治县板底乡」抽成「阳光照进威宁自治县」），
+    # 而文章提到的地点 ≠ 项目申报地。宁缺勿错，交人工判。
+    region: false
+    # 该站没有这些字段，显式禁用，别让自适应把站名/导航写进库
+    category: false
+    craft: false
+    meaning: false
+    features: false
+    village: false
+    color: false
+    license_guess: false
+    license_evidence: false

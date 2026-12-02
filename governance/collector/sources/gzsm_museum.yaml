@@ -1,0 +1,193 @@
+# 源站配置 —— 依据《数据源网站与版权协议调研》参考网站汇总表 第 3 项
+# 注意：现有 gzmuseum 登记的是 http://www.gzmuseum.com，与本条 www.gzsmzmuseum.cn 不是同一域名，
+#       前者需人工核实是否为同一馆；在核实前两者并存，互不覆盖。
+# 授权口径：1 级（仅公开展示）；无线上商用授权；禁止篡改藏品信息、未授权商用
+code: gzsm_museum
+name: 贵州省民族博物馆
+base_url: https://www.gzsmzmuseum.cn
+level: L2
+license_type: limited
+license_note: |
+  调研结论：1 级授权（仅公开展示），无直接线上商用授权，商用需人工对接。
+  禁止篡改藏品信息、未经授权商用、二次分发。
+  本项目仅采集公开藏品图文说明、纹样名称、民族与工艺标签、缩略图地址。
+robots_url: https://www.gzsmzmuseum.cn/robots.txt
+interval_min: 2.0
+interval_max: 4.0
+daily_quota: 400          # 首月试采配额；稳定后按 LEVEL_POLICY(L2)=800 调整
+
+# 入口 = 6 个藏品栏目首页。
+# ★ 故意不收 appreciation-7（摄影）：该栏目是民族风情摄影作品，不是可用的纹样载体，
+#   采进来只会污染纹样库的资产口径。摄影类如需入档，应走独立的影像档案，不进 pattern 表。
+list_urls:
+  - https://www.gzsmzmuseum.cn/appreciation-1.html     # 服饰
+  - https://www.gzsmzmuseum.cn/appreciation-2.html     # 银饰
+  - https://www.gzsmzmuseum.cn/appreciation-3.html     # 刺绣
+  - https://www.gzsmzmuseum.cn/appreciation-4.html     # 美术
+  - https://www.gzsmzmuseum.cn/appreciation-6.html     # 傩面
+  - https://www.gzsmzmuseum.cn/appreciation-5.html     # 乐器
+
+# 列表页 → 详情页。该站是 pure PHP 静态页，分页走**路径**：
+#   /appreciation-1.html → /appreciation-1-2.html …，
+# 所以用 {stem}（入口去掉扩展名的路径）而不是查询参数。
+# 总页数取自页码条文案「共 10 页」——该站没有「末页」链接，只能读这句话。
+list:
+  kind: html
+  link_pattern: 'appreciation-detail\.php\?ID=\d+'
+  page_url: '{stem}-{page}.html'
+  page_from: 1
+  page_to: auto
+  max_items: 300
+
+paging:
+  kind: none
+
+incremental:
+  mode: skip_existing
+
+# 详情页字段 —— 全部显式选择器：
+#   <div class="right80p">
+#     <h3>名称</h3>
+#     <p><img src="/upload/product/big/NNNN.jpg"></p>   ← 首图，必取
+#     <p>正文（可能有多段，也可能带 MsoNormal 之类的 Word 粘贴 class）</p>
+field_map:
+  profile: museum
+  fields:
+    name:
+      selector: div.right80p h3
+      no_fallback: true
+    # 栏目从面包屑取：「您的位置：首页 > 藏品赏析 > 服饰」。
+    # 部分页面的三层链接之间没有 ">" 字面量（直接相邻两个 <a>），故用 (?:>)? 兼容两种写法。
+    category:
+      selector: div.xposition
+      pattern: '藏品赏析\s*(?:>)?\s*([^\s>]+)'
+      no_fallback: true
+    image:
+      selector: div.right80p img@src
+      no_fallback: true
+    # 正文分散在多个 <p> 里（首段常是纯图片、文本为空），必须 join 才有内容
+    description:
+      selector: div.right80p p
+      join: true
+      no_fallback: true
+    # 民族只认全称「X族」，按封闭词表匹配：
+    #   · 裸 `[\u4e00-\u9fa5]{2,6}族` 会把「织金苗族」整串吃掉，得到不存在的民族名；
+    #   · 该站是贵州民族博物馆，本馆藏品涉及的正是这 18 个世居民族（页面自述），词表与其一致。
+    #   · 简称（黑苗、花苗）一律不猜 —— 宁可空着交人工。
+    ethnicity:
+      selector: div.right80p
+      pattern: '(苗族|布依族|侗族|土家族|彝族|仡佬族|水族|回族|白族|瑶族|壮族|畲族|毛南族|蒙古族|仫佬族|满族|羌族|汉族)'
+      no_fallback: true
+    # 产地只从**标题**取，两级兜底：
+    #   ① 带行政区后缀的（「从江县贯洞女盛装」→ 从江县）
+    #   ② 裸县名（「丹寨苗族茧片绣百鸟衣」→ 丹寨县）—— 作者常省略「县」字
+    # ★ 不能对整段正文用 `{2,6}(省|市|县|区|州)`：散文里的动词会被吃进地名，
+    #   实测把「…是贵州少数民族…」抽成 region=「是贵州」，把「清朝时期麻江县」
+    #   抽成整串 —— 这种脏值还会让 R3「必填项齐全」误判通过，比空值更坏。
+    # 标题里的地名是作者自己写的，可信；两级都抽不到才留空交人工。
+    # 词表 = 贵州省 88 个县级行政区（裸名 → 规范名），只用于本馆标题解析，
+    # 新增/调整直接改这里，不进代码。
+    region:
+      selectors:
+        - selector: div.right80p h3
+          pattern: '([\u4e00-\u9fa5]{2,4}(?:自治县|自治州|省|市|县|区|州))'
+        - selector: div.right80p h3
+          pattern: '(红花岗|观山湖|七星关|南明|云岩|花溪|乌当|白云|开阳|息烽|修文|清镇|钟山|六枝|水城|盘州|汇川|播州|桐梓|绥阳|正安|道真|务川|凤冈|湄潭|余庆|习水|赤水|仁怀|西秀|平坝|普定|镇宁|关岭|紫云|大方|金沙|织金|纳雍|威宁|赫章|黔西|碧江|万山|江口|玉屏|石阡|思南|印江|德江|沿河|松桃|兴义|兴仁|普安|晴隆|贞丰|望谟|册亨|安龙|凯里|黄平|施秉|三穗|镇远|岑巩|天柱|锦屏|剑河|台江|黎平|榕江|从江|雷山|麻江|丹寨|都匀|福泉|荔波|贵定|瓮安|独山|平塘|罗甸|长顺|龙里|惠水|三都)'
+          map:
+            南明: 南明区
+            云岩: 云岩区
+            花溪: 花溪区
+            乌当: 乌当区
+            白云: 白云区
+            观山湖: 观山湖区
+            开阳: 开阳县
+            息烽: 息烽县
+            修文: 修文县
+            清镇: 清镇市
+            钟山: 钟山区
+            六枝: 六枝特区
+            水城: 水城区
+            盘州: 盘州市
+            红花岗: 红花岗区
+            汇川: 汇川区
+            播州: 播州区
+            桐梓: 桐梓县
+            绥阳: 绥阳县
+            正安: 正安县
+            道真: 道真自治县
+            务川: 务川自治县
+            凤冈: 凤冈县
+            湄潭: 湄潭县
+            余庆: 余庆县
+            习水: 习水县
+            赤水: 赤水市
+            仁怀: 仁怀市
+            西秀: 西秀区
+            平坝: 平坝区
+            普定: 普定县
+            镇宁: 镇宁自治县
+            关岭: 关岭自治县
+            紫云: 紫云自治县
+            七星关: 七星关区
+            大方: 大方县
+            金沙: 金沙县
+            织金: 织金县
+            纳雍: 纳雍县
+            威宁: 威宁县
+            赫章: 赫章县
+            黔西: 黔西市
+            碧江: 碧江区
+            万山: 万山区
+            江口: 江口县
+            玉屏: 玉屏自治县
+            石阡: 石阡县
+            思南: 思南县
+            印江: 印江自治县
+            德江: 德江县
+            沿河: 沿河自治县
+            松桃: 松桃自治县
+            兴义: 兴义市
+            兴仁: 兴仁市
+            普安: 普安县
+            晴隆: 晴隆县
+            贞丰: 贞丰县
+            望谟: 望谟县
+            册亨: 册亨县
+            安龙: 安龙县
+            凯里: 凯里市
+            黄平: 黄平县
+            施秉: 施秉县
+            三穗: 三穗县
+            镇远: 镇远县
+            岑巩: 岑巩县
+            天柱: 天柱县
+            锦屏: 锦屏县
+            剑河: 剑河县
+            台江: 台江县
+            黎平: 黎平县
+            榕江: 榕江县
+            从江: 从江县
+            雷山: 雷山县
+            麻江: 麻江县
+            丹寨: 丹寨县
+            都匀: 都匀市
+            福泉: 福泉市
+            荔波: 荔波县
+            贵定: 贵定县
+            瓮安: 瓮安县
+            独山: 独山县
+            平塘: 平塘县
+            罗甸: 罗甸县
+            长顺: 长顺县
+            龙里: 龙里县
+            惠水: 惠水县
+            三都: 三都自治县
+          no_fallback: true
+    # 以下字段该站没有：显式禁用，避免自适应把站名/logo/导航文案写进库
+    craft: false
+    meaning: false
+    features: false
+    village: false
+    color: false
+    license_guess: false
+    license_evidence: false

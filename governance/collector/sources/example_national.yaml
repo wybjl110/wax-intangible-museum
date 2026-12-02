@@ -1,0 +1,22 @@
+# 示例源站配置 —— 演示用，非真实站点
+# 新增源站只写配置、不改代码。字段语义见 models.LEVEL_POLICY。
+code: example_national
+name: 示例·国家级非遗名录（演示数据）
+base_url: https://example.org/ich-patterns        # 占位域名，不会实际抓取
+level: L1                                          # L1 国家级，权威分 92，public
+license_type: public
+license_note: |
+  【演示占位】源站版权声明：示例数据，仅供教学演示。
+  robots 允许范围：示例。 计划使用方式：结构化字段 + 必要摘要。
+robots_url: https://example.org/robots.txt
+interval_min: 3.0
+interval_max: 5.0
+daily_quota: 800
+sample_file: demo_patterns.json                    # 采样样本入口（不联网）
+field_map:                                          # live 模式的选择器模板
+  name: "h1.title"
+  category: "span.category"
+  ethnicity: "span.ethnicity"
+  region: "span.region"
+  description: "div.desc"
+  image: "img.hero@src"

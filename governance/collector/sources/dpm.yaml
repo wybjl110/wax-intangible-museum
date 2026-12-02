@@ -1,0 +1,19 @@
+# 源站配置 —— 依据《数据源网站与版权协议调研》参考网站汇总表 第 5 项
+# 原文写作「故宫博物馆」，官网实际名称为「故宫博物院」（dpm.org.cn），此处按官方名称登记并在备注说明
+# 授权口径：官方文博平台，公开浏览；数字文物库高清图受馆藏版权约束，不采原图
+code: dpm
+name: 故宫博物院
+base_url: https://www.dpm.org.cn
+level: L1
+license_type: limited
+license_note: |
+  调研原文记作「故宫博物馆」，官网名称为「故宫博物院」。
+  官方文博平台，公开文物与纹饰资料用于浏览与科普；高清数字文物图受馆藏版权约束。
+  本项目只取公开文字字段（年代 / 功用 / 文化寓意）与缩略图地址，不下载高清原图。
+robots_url: https://www.dpm.org.cn/robots.txt
+interval_min: 3.0
+interval_max: 5.0
+daily_quota: 400          # 首月试采配额；稳定后按 LEVEL_POLICY(L1)=800 调整
+field_map:
+  profile: adaptive
+  fields: {}
