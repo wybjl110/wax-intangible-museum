@@ -328,9 +328,17 @@ def _pattern_signature() -> str:
 
 
 def _records_from_db() -> list:
-    """从数据库读版样记录（★ 正常路径）。"""
+    """从数据库读版样记录（★ 正常路径）。
+
+    ★ 这里**显式指定 hidden_mode="full"**，不受首页 PATTERN_HIDDEN_MODE 影响：
+      AI 工坊的版样锚点匹配是在全量上标定的（min_score 阈值也按全量调），
+      而首页口径（默认 strict，只注入可见集）是为了「后台隐藏即下架」。
+      两者诉求不同，不能共用同一个全局开关——否则一改首页口径，
+      生图匹配质量会静默下降，且没有任何报错。
+      AI 工坊只在服务端做提示词增强，不对外输出库内记录，用全量是安全的。
+    """
     import db.binding as binding
-    rows = binding.load_front_records(include_hidden=True)
+    rows = binding.load_front_records(include_hidden=True, hidden_mode="full")
     out = []
     for rec in rows:
         if not rec.get("name"):

@@ -307,6 +307,14 @@ PERMISSIONS = [
     ("pattern:read",  "查看纹样",         "pattern", "read",   "查看纹样库与检索结果"),
     ("pattern:write", "维护纹样",         "pattern", "write",  "新增/修改/下架纹样"),
     ("pattern:delete", "删除纹样",        "pattern", "delete", "物理删除纹样记录"),
+    # 治理后台（细粒度，便于后续扩展）
+    ("pattern.govern.view",    "进入治理后台",   "govern", "read",   "查看治理看板、采集记录与素材索引"),
+    ("pattern.govern.collect", "执行采集补充",   "govern", "write",  "运行采集任务与人工素材补充入库"),
+    ("pattern.govern.review",  "人工核验",       "govern", "review", "处理核验队列、提交通过/驳回/转疑难"),
+    ("pattern.govern.edit",    "修改纹样记录",   "govern", "write",  "修改正式区纹样字段，写入审计留痕"),
+    ("pattern.govern.archive", "归档与回滚",     "govern", "manage", "按批次归档入库与软删除回滚"),
+    ("pattern.govern.assets",  "维护素材索引",   "govern", "manage", "重扫统一图片素材索引"),
+    ("pattern.govern.desensitize", "存量数据脱敏", "govern", "manage", "扫描并脱敏历史快照与采集区结构化字段"),
     # 用户与留言
     ("user:read",     "查看普通用户",     "user",    "read",   "查看普通用户账号信息"),
     ("user:manage",   "管理普通用户",     "user",    "manage", "禁用/启用普通用户账号"),
@@ -326,6 +334,10 @@ ROLE_PERMISSIONS = {
     "biz_admin": [
         "admin:read",
         "pattern:read", "pattern:write", "pattern:delete",
+        "pattern.govern.view", "pattern.govern.collect",
+        "pattern.govern.review", "pattern.govern.edit",
+        "pattern.govern.archive", "pattern.govern.assets",
+        "pattern.govern.desensitize",
         "user:read", "user:manage",
         "message:read", "message:reply",
         "audit:read",
@@ -333,6 +345,7 @@ ROLE_PERMISSIONS = {
     "auditor": [
         "admin:read",
         "pattern:read", "user:read", "message:read",
+        "pattern.govern.view",
         "audit:read", "audit:export",
     ],
 }

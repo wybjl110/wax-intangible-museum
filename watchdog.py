@@ -117,6 +117,23 @@ def backend_healthy(timeout=3.0):
 #           发现锁空着就重新拉起，锁不空就秒退。
 # ---------------------------------------------------------------------------
 
+def _rotate_log(logpath, max_bytes=8 * 1024 * 1024):
+    """单代轮转：超过阈值就改名为 .1（覆盖旧的 .1），下次从空文件重新写。
+
+    ★ 为什么要它：server.log 原先只 append 从不轮转，实测已到 13MB / 171k 行。
+      真正的报错会被无限增长的历史日志淹没，长期还会撑爆磁盘。
+      只保留一代是为了简单——需要长期归档请接 logrotate / journald。
+    """
+    try:
+        if os.path.exists(logpath) and os.path.getsize(logpath) > max_bytes:
+            backup = logpath + ".1"
+            if os.path.exists(backup):
+                os.remove(backup)
+            os.replace(logpath, backup)
+    except OSError:
+        pass          # 轮转失败不能阻塞启动，宁可继续往旧文件里写
+
+
 def _spawn(args, logname="watchdog.log"):
     """以完全脱离控制台/Job 的方式启动一个子进程（无黑框、不随父进程消亡）。
 
@@ -124,6 +141,7 @@ def _spawn(args, logname="watchdog.log"):
     这里按「标志组合」逐级重试：只要能成功启动就行，脱离程度越高越好。
     """
     os.makedirs(LOG_DIR, exist_ok=True)
+    _rotate_log(os.path.join(LOG_DIR, logname))
     last_err = None
     combos = _flag_combos()
     for i, flags in enumerate(combos):

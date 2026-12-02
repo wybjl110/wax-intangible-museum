@@ -20,6 +20,28 @@ if BASE_DIR not in sys.path:
 import server as S
 
 
+# ============================================================
+# 探针路由：验证「未捕获异常」是否被统一收口成 JSON。
+# ★ 必须在发出第一个请求**之前**注册 —— Flask 在首次请求后禁止再注册路由
+#   （RuntimeError: setup method 'route' can no longer be called）。
+# ★ 异常消息里故意塞一个假密钥，用来断言它**不会**出现在响应体里。
+# ============================================================
+@S.app.route("/api/__probe_boom")
+def _probe_boom():
+    raise RuntimeError("probe failure /secret=DO-NOT-LEAK")
+
+
+@S.app.route("/api/__probe_abort403")
+def _probe_abort403():
+    from flask import abort
+    abort(403)
+
+
+@S.app.route("/__probe_boom_page")
+def _probe_boom_page():
+    raise RuntimeError("page boom")
+
+
 def selftest():
     ok, fail = 0, 0
 
@@ -29,7 +51,7 @@ def selftest():
             ok += 1
         else:
             fail += 1
-            print("  FAIL: %s%s" % (label, (" - " + detail) if detail else ""))
+            print("  FAIL: %s%s" % (label, (" - " + str(detail)) if detail else ""))
 
     c = S.app.test_client()
     email = "sec_%d@example.com" % int(time.time())
@@ -134,6 +156,26 @@ def selftest():
                content_type="multipart/form-data")
     ck("不允许的扩展名被拒 400", r.status_code == 400, str(r.get_json())[:200])
 
+    # ★ 修复链的残片上传是**第二个**公开上传口，同一套闸必须同样生效。
+    #   只测拒绝路径：拒绝发生在解码之前，不会触发 CLIP 编码（省 10 秒）。
+    print("--- 修复链残片上传 ---")
+    ratelimit.LIMITER.reset()
+    r = c.post("/api/repair/identify",
+               data={"image": (io.BytesIO(png_bytes()), "fake.jpg")},
+               content_type="multipart/form-data")
+    ck("修复链：改后缀上传被拒 400", r.status_code == 400, str(r.get_json())[:200])
+    r = c.post("/api/repair/identify",
+               data={"image": (io.BytesIO(b"<?php system($_GET[0]); ?>"), "shell.png")},
+               content_type="multipart/form-data")
+    ck("修复链：伪装成 PNG 的脚本被拒 400", r.status_code == 400, str(r.get_json())[:200])
+    r = c.post("/api/repair/identify",
+               data={"image": (io.BytesIO(png_bytes()), "x.exe")},
+               content_type="multipart/form-data")
+    ck("修复链：不允许的扩展名被拒 400", r.status_code == 400, str(r.get_json())[:200])
+    # 缺文件 / 空文件
+    r = c.post("/api/repair/identify", data={})
+    ck("修复链：缺文件 400", r.status_code == 400, str(r.get_json())[:200])
+
     # ============================================================
     # 5. 上传目录与清理
     # ============================================================
@@ -159,6 +201,97 @@ def selftest():
     d = r.get_json()["data"]
     ck("含五个子系统的状态",
        all(k in d for k in ("ratelimit", "csrf", "signature", "upload", "validation")))
+
+    # ============================================================
+    # 7. 健康探针与异常收口（生产加固）
+    # ============================================================
+    print("--- 健康探针与异常收口 ---")
+    r = c.get("/health")
+    d = r.get_json() or {}
+    ck("health 200", r.status_code == 200)
+    ck("health 报 uptime 与 pid", isinstance(d.get("uptimeSec"), int) and d.get("pid"))
+    # ★ health 必须极轻：一旦它查库/加载模型，探活就变成压测。
+    #   用「响应体里没有任何依赖明细」作为代理断言（比计时稳定）。
+    ck("health 不查依赖（无 checks/patterns 字段）",
+       "checks" not in d and "patterns" not in d, str(sorted(d.keys())))
+    ck("health 响应体足够小（<300 字节，证明没带明细）", len(r.data) < 300, len(r.data))
+
+    r = c.get("/ready")
+    d = r.get_json() or {}
+    ck("ready 200", r.status_code == 200)
+    ck("ready 三项依赖都检查了",
+       {"patternDb", "imageVectors", "writable"} <= set((d.get("checks") or {}).keys()),
+       str(sorted((d.get("checks") or {}).keys())))
+    ck("ready 的 patternDb 条数与正式区一致",
+       (d.get("checks") or {}).get("patternDb", {}).get("patterns") == 2889,
+       (d.get("checks") or {}).get("patternDb"))
+    ck("ready 与 health 是分开的两个端点（ready 有 checks，health 没有）",
+       "checks" in d)
+
+    # 未捕获异常：必须回 JSON，且**不能泄露堆栈或异常原文**
+    r = c.get("/api/__probe_boom")
+    raw = r.data.decode("utf-8", "ignore")
+    ck("api 未捕获异常 → 500", r.status_code == 500)
+    ck("api 未捕获异常 → JSON 而不是 HTML",
+       (r.content_type or "").startswith("application/json"), r.content_type)
+    ck("响应体不含异常原文/假密钥", "DO-NOT-LEAK" not in raw and "RuntimeError" not in raw)
+    ck("响应体不含堆栈片段", "Traceback" not in raw and "File \"" not in raw)
+    ck("500 带 requestId（用户能报给管理员）",
+       bool((r.get_json() or {}).get("requestId")))
+    # 客户端自带 X-Request-Id 时应沿用，方便和服务端日志对上
+    r = c.get("/api/__probe_boom", headers={"X-Request-Id": "probe-rid-001"})
+    ck("沿用客户端传入的 X-Request-Id",
+       (r.get_json() or {}).get("requestId") == "probe-rid-001",
+       (r.get_json() or {}).get("requestId"))
+
+    # abort() 是「有意抛的」，要按状态码规范返回，不能被当成 500
+    r = c.get("/api/__probe_abort403")
+    ck("api abort(403) → 403 JSON", r.status_code == 403
+       and (r.content_type or "").startswith("application/json")
+       and (r.get_json() or {}).get("code") == 403,
+       (r.status_code, r.content_type))
+
+    # 页面路由不受影响：非 /api 的未捕获异常仍走浏览器友好的 HTML
+    r = c.get("/__probe_boom_page")
+    ck("非 api 路径的未捕获异常仍是 HTML（不污染页面路由）",
+       r.status_code == 500 and "text/html" in (r.content_type or ""), r.content_type)
+
+    # 原本的 404 契约不能被 Exception handler 抢走，而且必须分两类
+    r = c.get("/api/definitely-not-exist-xyz")
+    ck("api 404 仍返回 JSON", r.status_code == 404
+       and (r.content_type or "").startswith("application/json"))
+    ck("api 404 文案可诊断（含路径，不是笼统的「资源不存在」）",
+       "接口不存在" in ((r.get_json() or {}).get("msg") or "")
+       and "/api/definitely-not-exist-xyz" in ((r.get_json() or {}).get("msg") or ""),
+       (r.get_json() or {}).get("msg"))
+
+    # ★ 安全属性：管理前缀内的 404 必须和「网关鉴权失败」长得一模一样。
+    #   只要能靠文案/状态码区分这两者，隐形入口就能被枚举出来。
+    #   （这个断言能抓住「有人把 404 handler 改成统一文案」这类回归。）
+    from admin import gateway as _gw
+    _prefix = _gw.PATH_PREFIX
+    r_probe = c.get(_prefix + "/__no_such_admin_path__")
+    r_gate = c.get(_prefix + "/api/governance/overview")     # 不带 Gate Key
+    ck("管理前缀内 404 与网关失败状态码一致",
+       r_probe.status_code == r_gate.status_code == 404,
+       (r_probe.status_code, r_gate.status_code))
+    ck("管理前缀内 404 与网关失败响应体完全一致（不可枚举）",
+       r_probe.get_json() == r_gate.get_json(),
+       (r_probe.get_json(), r_gate.get_json()))
+    ck("管理前缀内的 404 不泄露「这是管理端」",
+       "接口不存在" not in ((r_probe.get_json() or {}).get("msg") or ""),
+       (r_probe.get_json() or {}).get("msg"))
+    # ★ 换 method 也不能变成 405：否则「路径存在」与「路径不存在」在外部可观测，
+    #   攻击者光靠翻 GET/POST 就能把隐形入口下的子路径枚举出来。
+    r_post = c.post(_prefix + "/api/governance/overview")
+    ck("管理前缀内换 method 仍回 404（不能靠 405 枚举子路径）",
+       r_post.status_code == 404 and r_post.get_json() == r_gate.get_json(),
+       (r_post.status_code, r_post.get_json()))
+
+    r = c.post("/health")
+    ck("health 用 POST → 405 且是 JSON", r.status_code == 405
+       and (r.content_type or "").startswith("application/json"),
+       (r.status_code, r.content_type))
 
     # 清理测试用户
     conn = S._get_db()

@@ -85,6 +85,21 @@ def _rid(req=None):
     return req.headers.get("X-Request-Id", "")[:64] or secrets.token_hex(8)
 
 
+def _allowed_users():
+    """
+    允许登录的管理员白名单（逗号分隔，环境变量 ADMIN_ALLOWED_USERS）。
+
+    ★ 为什么不靠「库里只有一个账号」来保证唯一入口：
+      库里随时可能被 `create-admin` 或后台接口加人，靠数量是**偶然**而不是**约束**。
+      这里显式列白名单，只要名单里没有的账号，连密码都不给验机会。
+      留空 = 不限制（保持向后兼容，不影响既有部署）。
+    """
+    raw = (os.getenv("ADMIN_ALLOWED_USERS") or "").strip()
+    if not raw:
+        return None
+    return {u.strip() for u in raw.split(",") if u.strip()}
+
+
 def _body():
     """安全地解析 JSON body（不让异常冒到 Flask 默认处理器）。"""
     try:
@@ -202,9 +217,14 @@ def register(app):
     #   而「路径对但密钥错」返回 JSON —— 攻击者能靠**响应格式差异**
     #   枚举出管理后台的真实路径，隐形入口就白做了。
     #   所以：管理端相关的任何 404 都返回与网关失败**完全相同**的 JSON。
+    #
+    # ★ 但「接管」不等于「全部接管」：这个 handler 是**全局**注册的（Flask 只能有一个），
+    #   早先它连 /api/* 的 404 也一起盖成了「资源不存在」，导致 server.py 里那份
+    #   可诊断的文案从未生效。判定逻辑现在统一在 http_errors.py，两边同源，避免再飘。
     @app.errorhandler(404)
     def _admin_404(_e):
-        return jsonify({"code": 404, "msg": "资源不存在"}), 404
+        from http_errors import response as _404_response
+        return _404_response(request.path)
 
     # ============================================================
     # 健康检查
@@ -243,6 +263,18 @@ def register(app):
 
         if not username or not password:
             return _err("请输入账号和密码", 400)
+
+        # ★ 单账号锁定：白名单外的账号直接按「账号或密码错误」处理。
+        #   连 bcrypt 都不跑会让响应明显变快 → 可被用来判断「这个账号存不存在/被禁」，
+        #   所以照样跑一次 dummy_verify 拉平耗时，并记一条 fail 审计。
+        allowed = _allowed_users()
+        if allowed is not None and username not in allowed:
+            credentials.dummy_verify()
+            credentials.record_attempt(username, ip, False, "not_allowed", ua)
+            audit.log("admin.login.fail", result=audit.RESULT_DENIED,
+                      error_code="not_allowed", target_type="admin",
+                      target_name=username, ip=ip, user_agent=ua)
+            return _err("账号或密码错误", 401)
 
         # IP 级限流：防止用一个 IP 批量试不同账号
         if credentials.ip_is_rate_limited(ip):

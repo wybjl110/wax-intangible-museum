@@ -91,6 +91,25 @@ class _Counter:
         elapsed = (now % window) / float(window)     # 当前窗口已过去的比例
         return self.cur + self.prev * elapsed
 
+    def to_dict(self):
+        return {"cur": self.cur, "prev": self.prev,
+                "window_start": self.window_start, "window": self.window}
+
+    @classmethod
+    def from_dict(cls, data, now, window):
+        """从共享状态还原；字段坏掉就按新窗口重建，不让脏状态卡死限流。"""
+        counter = cls(now, window)
+        if not isinstance(data, dict):
+            return counter
+        try:
+            counter.cur = int(data.get("cur") or 0)
+            counter.prev = int(data.get("prev") or 0)
+            counter.window_start = int(data.get("window_start") or (now // window))
+            counter.window = float(data.get("window") or window)
+        except (TypeError, ValueError):
+            return cls(now, window)
+        return counter
+
 
 class RateLimiter:
     """
@@ -101,13 +120,21 @@ class RateLimiter:
         ok, retry_after = limiter.allow("ip:1.2.3.4", limit=60, window=60)
         if not ok:
             return jsonify(...), 429
+
+    ★ 计数放在共享状态后端（`governance.collector.state`）：
+      单实例走内存，多实例配了 `GOV_REDIS_URL` 就走 Redis。
+      否则 N 个实例 = 限额被放大 N 倍，这类问题不会报错，只会静默失效。
     """
 
+    PREFIX = "gov:rl:"
+
     def __init__(self, cleanup_interval=300):
-        self._counters = {}
-        self._lock = threading.Lock()
+        # cleanup_interval 保留参数只为兼容旧调用；过期改由后端 TTL 负责
         self._cleanup_interval = cleanup_interval
-        self._last_cleanup = time.time()
+
+    def _store(self):
+        from governance.collector import state
+        return state.backend()
 
     def allow(self, key, limit, window, cost=1):
         """
@@ -116,17 +143,20 @@ class RateLimiter:
         返回 (是否放行, 建议的 Retry-After 秒数)
         """
         now = time.time()
-        with self._lock:
-            c = self._counters.get(key)
-            if c is None:
-                # ★ 显式用本次的 window 建计数器 ——
-                #   defaultdict 的工厂拿不到 window 参数，只能写死 60，
-                #   会造成「60 秒窗口的状态被拿去算 1 秒窗口」的错乱。
-                c = _Counter(now, window)
-                self._counters[key] = c
-            # 窗口长度可能变（不同接口不同），换窗口时重建计数
-            est = c.hit(now, window)
-            self._maybe_cleanup(now)
+        store = self._store()
+        ckey = self.PREFIX + str(key)
+        raw = store.get_json(ckey)
+        # ★ 显式用本次的 window 建计数器 ——
+        #   defaultdict 的工厂拿不到 window 参数，只能写死 60，
+        #   会造成「60 秒窗口的状态被拿去算 1 秒窗口」的错乱。
+        counter = (_Counter.from_dict(raw, now, window) if raw
+                   else _Counter(now, window))
+        est = 0.0
+        for _ in range(max(1, int(cost))):
+            # 窗口长度可能变（不同接口不同），换窗口时 _hit 内部会重建计数
+            est = counter.hit(now, window)
+        # TTL 取两个窗口，够覆盖 prev 的衰减期，又不会让键永久堆积
+        store.set_json(ckey, counter.to_dict(), ttl=max(2 * window, 60))
         if est > limit:
             # 超出 → 估算还需多久能降到 limit 以下
             over = est - limit
@@ -134,28 +164,23 @@ class RateLimiter:
             return False, retry
         return True, 0
 
-    def _maybe_cleanup(self, now):
-        """定期清理长期不活跃的键（防止内存无限涨）。"""
-        if now - self._last_cleanup < self._cleanup_interval:
-            return
-        self._last_cleanup = now
-        cutoff = now - self._cleanup_interval * 2
-        stale = [k for k, c in self._counters.items() if c.window_start * 60 < cutoff]
-        for k in stale:
-            self._counters.pop(k, None)
-
     def reset(self, key=None):
         """清空计数（测试用，或登出时重置用户维度）。"""
-        with self._lock:
-            if key is None:
-                self._counters.clear()
-            else:
-                self._counters.pop(key, None)
+        store = self._store()
+        if key is None:
+            store.clear(self.PREFIX)
+        else:
+            store.delete(self.PREFIX + str(key))
 
     def stats(self):
-        """当前各键的计数（监控用）。"""
-        with self._lock:
-            return {k: c.cur for k, c in self._counters.items()}
+        """当前各键的计数（监控用）。Redis 后端走 SCAN，量小才用。"""
+        store = self._store()
+        out = {}
+        for full in store.keys(self.PREFIX):
+            data = store.get_json(full)
+            if isinstance(data, dict):
+                out[full[len(self.PREFIX):]] = data.get("cur", 0)
+        return out
 
 
 # ============================================================
@@ -187,6 +212,10 @@ POLICIES = {
     "search":   (120, 60),      # 向量检索（文字/图像编码）：每分钟 120 次
     "upload":   (20,  60),      # 上传：每分钟 20 次
     "generate": (30,  60),      # 生图：每分钟 30 次
+    # ★ 文案合规自检：单次要扫全文（上限 2 万字）并对每个「X纹」做库内名比对，
+    #   比普通查询重得多，所以**不能**留在 default 的 300 次/分钟。
+    #   它是人工写文案时的低频动作（一人一分钟查几次就到顶了），30 次足够。
+    "compliance": (30, 60),     # 合规自检：每分钟 30 次
     "default":  (300, 60),      # 其余接口
 }
 

@@ -32,7 +32,7 @@ if not defined PY (
   echo [ERROR] Python was not found on this computer.
   echo.
   echo   Option A  Install Python 3.10+ from
-  echohttps://www.python.org/downloads/
+  echo             https://www.python.org/downloads/
   echo             IMPORTANT: tick "Add python.exe to PATH"
   echo             during setup, otherwise this will fail again.
   echo.

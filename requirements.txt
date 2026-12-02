@@ -48,3 +48,16 @@ modelscope>=1.9
 #   没装时自动降级为 numpy 暴力检索（709 条完全够用）。
 #   超过 1 万条才需要它，届时 pip install faiss-cpu
 # faiss-cpu>=1.7
+
+# ---- 其余可选依赖（代码里都是 try/except 导入，缺失只降级，不影响启动）----
+# bcrypt：管理员密码的 KDF（比 PBKDF2 抗 GPU 爆破）。缺失时自动降级 PBKDF2-HMAC-SHA256，
+#   登录照常，强度下降；哈希串带前缀可区分，装了之后新密码自动用 bcrypt。
+# bcrypt>=4.0
+# brotli：响应 br 压缩（比 gzip 再小约 15%）。缺失时只用 gzip -6。
+# brotli>=1.1
+# pymysql：仅当 DB_URL=mysql://... 时需要；缺失时 db/store.py 降级回 SQLite 并写日志。
+# pymysql>=1.1
+# redis：多实例/多 worker 的共享状态后端（限速时间槽、请求限流计数）。
+#   缺失时 governance/collector/state.py 自动降级为进程内内存并打印一行，
+#   单 worker 照常工作；多 worker 必须装，否则「单站串行」在每个进程内各算各的。
+# redis>=5.0

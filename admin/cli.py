@@ -26,6 +26,16 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+# ★ 必须在 import gateway **之前**读 .env：gateway 的 PATH_PREFIX / GATE_KEY
+#   是在模块导入时求值的。这里不加载的话，CLI 会读到 admin/.admin_gate 的旧值，
+#   并错误汇报「来源=本地文件」——和服务器实际生效的 .env 不一致，极难排查。
+#   与 server.py 保持同一套行为：装了 dotenv 就用，没装则退回系统环境变量。
+try:
+    from dotenv import load_dotenv, find_dotenv
+    load_dotenv(find_dotenv(usecwd=False) or os.path.join(BASE_DIR, ".env"))
+except Exception:      # noqa: BLE001
+    pass
+
 from admin import schema, gateway, credentials, rbac, audit, tokens  # noqa: E402
 
 
@@ -162,6 +172,33 @@ def cmd_status(args):
     print()
     print("  密码算法     : %s" % credentials.kdf_info()["algorithm"])
     print("  JWT 密钥     : %s" % ("已配置" if tokens.secret_is_configured() else "未配置"))
+    _line("=")
+    return 0
+
+
+# ============================================================
+# show-entry（查固定管理入口与 Gate Key）
+# ============================================================
+def cmd_show_entry(args):
+    """
+    打印管理入口路径与二次密钥，供管理员登录时照抄。
+
+    ★ 这里会明文输出 Gate Key —— 这是**有意为之**：
+      能执行本命令的人本来就能直接读 admin/.admin_gate 或 .env，
+      不构成新增暴露面；反而省掉「密钥在哪个文件、哪一段」的排查成本。
+      但所以**不要**在录屏、共享终端或 CI 日志里跑它。
+    """
+    _title("管理入口（固定值）")
+    port = (os.getenv("PORT") or "5000").strip()
+    print("  入口路径 : %s" % gateway.PATH_PREFIX)
+    print("  登录页面 : http://127.0.0.1:%s/governance.html" % port)
+    print("  接口前缀 : http://127.0.0.1:%s%s/api/..." % (port, gateway.PATH_PREFIX))
+    print("  二次密钥 : %s" % gateway.GATE_KEY)
+    src = ".env（ADMIN_GATE_KEY）" if (os.getenv("ADMIN_GATE_KEY") or "").strip() \
+        else "admin/.admin_gate（本地文件）"
+    print("  密钥来源 : %s" % src)
+    print()
+    print("  ⚠ 本输出含密钥，勿贴进公开渠道；改值后需重启服务才生效。")
     _line("=")
     return 0
 
@@ -383,6 +420,7 @@ def cmd_export_audit(args):
 COMMANDS = {
     "init": cmd_init,
     "status": cmd_status,
+    "show-entry": cmd_show_entry,
     "create-admin": cmd_create_admin,
     "list-admins": cmd_list_admins,
     "reset-pwd": cmd_reset_pwd,
@@ -400,6 +438,7 @@ def main(argv=None):
         print("管理员命令行工具\n")
         print("  init                          初始化（建表+种子+首个超管）")
         print("  status                        查看系统状态")
+        print("  show-entry                    查看固定管理入口与 Gate Key（含明文密钥）")
         print("  create-admin                  创建管理员")
         print("  list-admins                   列出管理员")
         print("  reset-pwd <username>          重置密码")

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import os
 import re
+import time
 from urllib.parse import urlparse
 import sys
 import json
@@ -100,6 +101,15 @@ try:
 except Exception as _ps_err:      # noqa: BLE001
     pattern_search = None
     print(f"[warn] 纹样检索模块未加载: {_ps_err}")
+
+# ========== 非遗数据治理流水线（采集→核验→归档，可选模块）==========
+# 三区表建在 db/srxz_search.db（或 DB_URL 指向的 MySQL），与检索层共用存储。
+# 缺依赖/配置错误只告警不阻塞主服务；路由在下面 register(app) 挂载。
+try:
+    import governance as governance_module
+except Exception as _gov_err:     # noqa: BLE001
+    governance_module = None
+    print(f"[warn] 治理流水线模块未加载: {_gov_err}")
 
 # ========== 安全子系统（限流 / CSRF / 校验 / 签名 / 上传）============
 # 全部是**软依赖**：导入失败只是少了这些防护，服务照常启动
@@ -284,6 +294,35 @@ def _compress_response(resp):
     return resp
 
 
+@app.after_request
+def _security_headers(resp):
+    """
+    基础安全响应头。原先一个都没有——实测首页只回了 `Server: Werkzeug/3.1.8`。
+
+    为什么必须有（不是"加了更规范"）：
+      · nosniff —— 少了它，浏览器会对 `/database/**` 等目录下的文件做类型嗅探，
+        一个改扩展名的 HTML/JS 就能在站点同源下执行（存储型 XSS）。
+      · X-Frame-Options + frame-ancestors —— 治理后台要输 Gate Key 与管理员口令，
+        没有这条就能被外部页面套 iframe 做点击劫持。
+      · Referrer-Policy —— 默认策略会把完整 URL（含 `?pattern=ID` 之类）带给外链。
+
+    刻意**不**加的东西：CSP 的 script-src/unsafe-inline 收紧。页面目前依赖
+    `cdn.tailwindcss.com` 与 8 段内联脚本，收紧会直接白屏；等 Tailwind 改成
+    构建期产物后再单独收紧。这里只加 `frame-ancestors`，不触碰脚本与样式。
+    也不加 Permissions-Policy —— 尚未盘点 3D 工坊是否用摄像头/传感器。
+    """
+    if not resp.headers.get("X-Content-Type-Options"):
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+    if not resp.headers.get("X-Frame-Options"):
+        resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+    if not resp.headers.get("Referrer-Policy"):
+        resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if not resp.headers.get("Content-Security-Policy"):
+        # 只声明 frame-ancestors：不限制资源加载，不会影响现有 CDN 与内联脚本。
+        resp.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+    return resp
+
+
 def _is_same_host(origin):
     """origin 的主机名是否就是本服务自己的主机名（同源部署的常见情形）。
 
@@ -310,6 +349,41 @@ if pattern_search is not None:
         pattern_search.register(app)
     except Exception as _ps_reg_err:   # noqa: BLE001
         print(f"[warn] 纹样检索路由注册失败: {_ps_reg_err}")
+
+# ========== 纹样修复（母题识别 → 同母题变体，修复阶段第一段）==========
+# 与检索模块同构：只读、自带自检、缺 CLIP 时如实降级（返回 503 而不是空结果）
+try:
+    import pattern_repair
+except Exception as _pr_err:          # noqa: BLE001
+    pattern_repair = None
+    print(f"[warn] 修复链模块未加载: {_pr_err}")
+
+if pattern_repair is not None:
+    try:
+        pattern_repair.register(app)
+    except Exception as _pr_reg_err:  # noqa: BLE001
+        print(f"[warn] 修复链路由注册失败: {_pr_reg_err}")
+
+# ========== 文化合规检查（应用阶段：对外表述有没有据）==========
+# 与治理流水线的 R1–R7 不是一回事：R1–R7 管采集入库，这套管对外说话。
+try:
+    import culture_compliance
+except Exception as _cc_err:          # noqa: BLE001
+    culture_compliance = None
+    print(f"[warn] 文化合规模块未加载: {_cc_err}")
+
+if culture_compliance is not None:
+    try:
+        culture_compliance.register(app)
+    except Exception as _cc_reg_err:  # noqa: BLE001
+        print(f"[warn] 合规路由注册失败: {_cc_reg_err}")
+
+# 治理流水线路由（采集源配置 / 采集任务 / 核验队列 / 归档回滚 / 质量看板）
+if governance_module is not None:
+    try:
+        governance_module.register(app)
+    except Exception as _gov_reg_err:  # noqa: BLE001
+        print(f"[warn] 治理流水线路由注册失败: {_gov_reg_err}")
 
 # ---------- 火山方舟 豆包（文本） ----------
 VOLC_AK = os.getenv("VOLC_AK", "")
@@ -739,6 +813,20 @@ def generate_image():
             "warnings": compiled["warnings"],
         }
 
+        # 文化合规检查：只**提示**，不拦出图。
+        # ★ 用户要的是一张图；因为他描述里写了句「独家授权」就不给图，是过度执法。
+        #   真正要拦的是对外发布的**方案文案**，那走 /api/compliance/check。
+        #   这里把结论摆在 engine_meta 里，等于在他写描述的那一刻就把问题指出来。
+        if culture_compliance is not None:
+            try:
+                _pat = compiled.get("pattern") or {}
+                engine_meta["compliance"] = culture_compliance.check(
+                    raw_prompt, ethnic=compiled.get("ethnic") or "",
+                    pattern_id=_pat.get("id"))
+            except Exception as _cc_err:      # noqa: BLE001
+                # 合规检查失败不能影响出图
+                engine_meta["compliance"] = {"error": str(_cc_err)[:120]}
+
         model_list = _resolve_model_list()
         max_attempts = 1 + max(0, IMAGE_QUALITY_RETRY)
         last_ok = None          # 最近一次成功出图（即使质检未过也留作兜底交付）
@@ -834,24 +922,147 @@ def ai_health():
 # 原因：前端 fetch 拿到「HTML 页」或「空响应体」时只会抛
 # "Unexpected end of JSON input"，完全指不出「地址写错了 / 方法用错了」。
 # 返回 JSON 就能一眼看出病因——这是本次事故最难排查的地方，直接堵掉。
+#
+# ★ /health、/ready 也算「机器端点」：探针脚本按 JSON 解析，
+#   让它们在同一份代码里吐 HTML、换个端点吐 JSON，等于给运维埋一个哑弹。
+_JSON_PATHS = ("/health", "/ready")
+
+
+def _wants_json():
+    p = request.path or ""
+    return p.startswith("/api/") or p.rstrip("/") in _JSON_PATHS
+
+
 @app.errorhandler(404)
 def _api_404(err):
-    if request.path.startswith("/api/"):
-        return jsonify({
-            "code": 404,
-            "msg": "接口不存在：%s（请确认当前访问的是本项目后端）" % request.path,
-        }), 404
-    return err
+    # ★ 判定逻辑只有一份，见 http_errors.py 顶部说明。
+    #   admin/routes.py 也注册了 404，Flask 后注册者胜出；两边各写一套必然有一份失效
+    #   （历史事实：可诊断文案上线后从未生效，一直被 admin 那份盖着）。
+    #   这里保留 handler 是为了「管理端未加载时仍有 404 契约」，逻辑与 admin 完全同源。
+    from http_errors import response as _404_response
+    return _404_response(request.path)
 
 
 @app.errorhandler(405)
 def _api_405(err):
-    if request.path.startswith("/api/"):
+    # ★ 管理入口前缀内的 405 必须伪装成 404。
+    #   否则攻击者换一个 method 就能让「路径存在」变成 405、「路径不存在」变成 404，
+    #   光靠翻 method 就能把隐形入口下的子路径枚举出来 —— 隐形入口白做。
+    #   这里连状态码一起改成 404，让「方法对不对」在外部完全不可观测。
+    from http_errors import ANON_MSG, is_admin_path
+    if is_admin_path(request.path):
+        return jsonify({"code": 404, "msg": ANON_MSG}), 404
+    if _wants_json():
         return jsonify({
             "code": 405,
             "msg": "请求方法不被允许：%s %s" % (request.method, request.path),
         }), 405
     return err
+
+
+# ========== 未捕获异常统一收口成 JSON ==========
+# 上面只给 404/405 加了 JSON，**500 一直是 Flask 默认的 HTML 页**：
+# 前端 r.json() 解析失败 → 只显示「HTTP 500」，病因完全看不出来。
+# 这里把冒到框架层的异常全部收成规范结构；堆栈只进服务端日志，绝不回给客户端。
+_HTTP_MSG = {
+    400: "请求格式不正确",
+    401: "未认证或凭证已失效",
+    403: "没有权限",
+    404: "接口不存在",
+    405: "请求方法不被允许",
+    413: "上传内容过大",
+    415: "不支持的媒体类型",
+    429: "请求过于频繁",
+}
+
+
+@app.errorhandler(Exception)
+def _api_unhandled(err):
+    from werkzeug.exceptions import HTTPException
+
+    # HTTPException 是「有意抛的」（abort(401) 等），按各自状态码规范化，不记 error 日志
+    if isinstance(err, HTTPException):
+        code = err.code or 500
+        if _wants_json():
+            return jsonify({"code": code,
+                            "msg": _HTTP_MSG.get(code) or err.name}), code
+        return err
+
+    # ★ 真正未捕获的异常：给一个追踪号，前端显示它，日志里用它定位。
+    #   否则用户只会说「点了一下就白了」，而服务端日志里全是并发交错的堆栈。
+    rid = (request.headers.get("X-Request-Id") or secrets.token_hex(8))[:32]
+    try:
+        app.logger.exception("unhandled rid=%s path=%s", rid, request.path)
+    except Exception:                    # noqa: BLE001  日志失败不能反过来打断响应
+        pass
+    if _wants_json():
+        return jsonify({
+            "code": 500,
+            "msg": "服务端内部错误，请把追踪号 %s 提供给管理员" % rid,
+            "requestId": rid,
+        }), 500
+    return ("Internal Server Error", 500)
+
+
+# ========== 生产加固：/health 轻探针 与 /ready 依赖探针 ==========
+# ★ 两个端点必须分开，不要做成「一个端点带 ?deep=1」：
+#   /health 只证明「进程活着、能响应」，**绝不碰数据库和模型**。
+#   容器/负载均衡每 2~5 秒打一次，一旦它触发模型加载，探活就变成了压测。
+#   /ready 才查依赖，用于判断「能不能接流量」——依赖挂了返回 503 而不是 200。
+BOOT_TS = time.time()
+
+
+@app.route("/health")
+def _health():
+    return jsonify({"code": 200, "status": "ok",
+                    "uptimeSec": int(time.time() - BOOT_TS),
+                    "pid": os.getpid()})
+
+
+@app.route("/ready")
+def _ready():
+    checks, degraded, ok = {}, [], True
+
+    # 1) 主库可读 —— 这条决定 ok：读不了库就真的不能接流量
+    n = None
+    try:
+        import db.store as _store
+        n = int(_store.q1("SELECT COUNT(*) AS n FROM pattern")["n"])
+        checks["patternDb"] = {"ok": True, "patterns": n}
+    except Exception as err:                    # noqa: BLE001
+        ok = False
+        checks["patternDb"] = {"ok": False, "error": str(err)[:160]}
+
+    # 2) 向量索引：只数条数，**不加载模型、不建索引**（那要 10 秒以上，不能进探针）
+    try:
+        # 模型名只在 db.search 里拼一次（"<MODEL_NAME>-image"），这里不自己拼字符串：
+        # 换底模时若两处各拼一份，探针会去数一个永远不存在的模型名，报 0 条降级。
+        from db.search import IMAGE_MODEL as _IMG_MODEL
+        img_n = int(_store.embedding_count(_IMG_MODEL))
+        checks["imageVectors"] = {"ok": img_n > 0, "count": img_n, "model": _IMG_MODEL}
+        if not img_n:
+            degraded.append("imageVectors")     # 识别不可用，但服务仍可接流量
+    except Exception as err:                    # noqa: BLE001
+        checks["imageVectors"] = {"ok": False, "error": str(err)[:160]}
+        degraded.append("imageVectors")
+
+    # 3) 上传临时目录可写 —— 残片/图片上传都落这里，不可写就是「看着正常、一传就崩」
+    try:
+        import tempfile as _tempfile
+        with _tempfile.NamedTemporaryFile(dir=os.path.dirname(
+                os.path.abspath(__file__)), prefix=".ready_", delete=True):
+            pass
+        checks["writable"] = {"ok": True}
+    except Exception as err:                    # noqa: BLE001
+        ok = False
+        checks["writable"] = {"ok": False, "error": str(err)[:160]}
+
+    return jsonify({
+        "code": 200 if ok else 503,
+        "status": "ready" if ok else "not_ready",
+        "degraded": degraded,       # 非致命降级项：服务能跑，但这些能力不可用
+        "checks": checks,
+    }), (200 if ok else 503)
 
 
 # 提示词引擎能力清单：可选民族 / 配色 / 模式 / 字段说明与阈值，供前端联动与排障
@@ -1269,6 +1480,14 @@ try:
 except Exception as _admin_reg_err:  # 缺依赖时不阻塞主服务
     print(f"[warn] 管理端接口未启用: {_admin_reg_err}")
 
+# ★ 管理员专用治理接口必须晚于 admin.register(app)：
+#   路径前缀、Gate Key、JWT 与 RBAC 都由管理端子系统提供。
+try:
+    if governance_module is not None and hasattr(governance_module, "register_admin_api"):
+        governance_module.register_admin_api(app)
+except Exception as _gov_admin_reg_err:  # noqa: BLE001
+    print(f"[warn] 管理员治理后台接口未启用: {_gov_admin_reg_err}")
+
 
 # ========== 安全子系统注册 ==========
 # ★ 放在最后：security 模块会读 app._srxz_cors_origins（CORS 上面刚设的）
@@ -1285,5 +1504,19 @@ if __name__ == '__main__':
     # threaded=True 允许多请求并发（多人同时使用必须开；Flask 默认单线程会串行阻塞）
     # host 默认 0.0.0.0 供局域网/容器访问；仅本地调试可传 --local 改回 127.0.0.1
     _host = "127.0.0.1" if "--local" in sys.argv else "0.0.0.0"
+
+    # ★ 静音健康探测的访问日志。
+    #   watchdog.py 每 6s 打一次 /api/ai/health 探活，实测 server.log 171,283 行里
+    #   169,725 行（99.1%）都是这一条，真实报错被彻底淹没，且该文件只 append 不轮转。
+    #   这里只过滤这一条路径（含查询串），其余访问日志与错误照常记录。
+    from werkzeug.serving import WSGIRequestHandler as _WSGIHandler
+
+    class _QuietHealthHandler(_WSGIHandler):
+        def log_request(self, code='-', size='-'):
+            if (self.path or '').startswith('/api/ai/health'):
+                return
+            super().log_request(code, size)
+
     print(f"启动服务：http://{_host}:{PORT}  (Ctrl+C 停止)")
-    app.run(host=_host, port=PORT, debug=False, threaded=True)
+    app.run(host=_host, port=PORT, debug=False, threaded=True,
+            request_handler=_QuietHealthHandler)

@@ -16,10 +16,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-_DOLL_STYLE_PATH = str(Path(__file__).resolve().parent / "第二模型" / "doll_style.py")
+# ★ 原目录名「第二模型」违反项目 ASCII 命名规范（见 README），已改为 doll_style。
+#   这里是**按文件路径**加载（不是 import 语句），所以改名必须同步这一行，
+#   漏改会在 import board_engine 时直接抛 ImportError —— 这是刻意的：不许静默回落。
+_DOLL_STYLE_PATH = str(Path(__file__).resolve().parent / "doll_style" / "doll_style.py")
 _spec = importlib.util.spec_from_file_location("doll_style", _DOLL_STYLE_PATH)
 if _spec is None or _spec.loader is None:      # 缺文件要**立刻炸**，不许静默回落
-    raise ImportError(f"第二模型参数层缺失：{_DOLL_STYLE_PATH}")
+    raise ImportError(f"doll_style 参数层缺失：{_DOLL_STYLE_PATH}")
 doll_style = importlib.util.module_from_spec(_spec)
 sys.modules["doll_style"] = doll_style          # 必须先注册，否则 dataclass 之类会失败
 _spec.loader.exec_module(doll_style)
@@ -88,6 +91,10 @@ EXPOSE_HEADERS: tuple = (
     #    将来若前端想用服务端文件名保存，就会莫名其妙退回默认名。
     "Content-Disposition",
 )
+
+# server.py 的 after_request 给所有响应加的安全头。它们不是业务数据，
+# 既不需要跨源暴露，也不该被「源码里出现的 X-* 字面量」防漂移守卫误判为漏列。
+INFRA_X_HEADERS = frozenset(("X-Content-Type-Options", "X-Frame-Options"))
 
 
 # ============================================================================
@@ -1306,7 +1313,7 @@ _PERSON_ENUM_CN = {"hair": "发型", "cloth": "服装款式",
 #         含发头高 ÷ 造型总高（写实 8 头身 11.5~15.5%；Q 版实测 26.4% ——
 #           注意 span 含底座，纯身体折算约 3.3 头身，仍在 2.8~3.6 的 Q 版区间内，
 #           别按「÷15」去估那个数）。
-# ★★★ 下面四张判据表里 **doll 那一档已移到 `第二模型/doll_style.py`
+# ★★★ 下面四张判据表里 **doll 那一档已移到 `doll_style/doll_style.py`
 #   的 `DOLL_BANDS`**（2026-10-18 拆分）—— 你改第二个模型时只改那一处，
 #   这里不要重新写数字（两份来源必然漂，且漂了不报任何错）。
 #   口径：肩半宽 ÷ 头半径；含发头高 ÷ 造型总高；裆高；躯干占比。
@@ -1421,7 +1428,7 @@ SOLID_SHAPES = [
     _shape("doll", "玩偶", "figure", "person",
            "玩偶摆件：Q 版大头 + 圆脸娃娃眼 + 中式对襟上衣 + 阔腿裤 + 厚底运动鞋，可加花头饰",
            # ★★ 第二个模型的默认值**不在这里** —— 唯一事实源是
-           #   `第二模型/doll_style.py::DOLL_DEFAULTS`。这里只做一次拷贝，
+           #   `doll_style/doll_style.py::DOLL_DEFAULTS`。这里只做一次拷贝，
            #   下面的断言会逐字校验两边一致（漂了不报错 ⇒ 「改了没反应」）。
            dict(doll_style.DOLL_DEFAULTS),
            # 数值区间也只有第二模型那边一份；字符串枚举必须留在本模块
@@ -1503,7 +1510,7 @@ SOLID_SHAPES = [
 #      而且**重启后端也救不了**（缓存活到进程退出为止）。
 #   规则：**改了任何影响几何的东西**（SOLID_SHAPES / SOLID_SHELLS / STYLE_* /
 #   F_HEAD_RINGS / _lathe_profile / build_solid_geometry …）就把这个数 +1。
-SOLID_GEOM_VERSION = 9  # 2026-10-18 第二模型拆分：参数层移入 第二模型/doll_style.py（几何未变，+1 保证不返旧缓存）
+SOLID_GEOM_VERSION = 9  # 2026-10-18 第二模型拆分：参数层移入 doll_style/doll_style.py（几何未变，+1 保证不返旧缓存）
 
 SOLID_BY_KEY = {s["key"]: s for s in SOLID_SHAPES}
 SOLID_DEFAULT = "vase"
@@ -2345,7 +2352,7 @@ HEAD_Y_STRETCH = doll_style.FIGURE_HEAD_Y_STRETCH   # 头高 ÷ 头宽（立像 
 #   ⚠️ 这个量同时决定「头宽」（Rh = _Hd_half ÷ 拉伸）⇒ 改它会同时改变
 #     头宽、五官在头宽上的占比、以及全部肩宽/头宽比判据。所以
 #     **PERSON_*_BANDS 与 _head_radius() 必须读同一份**（自检里已改成实测）。
-#   ★ **数值不在这里** —— 全部住在 `第二模型/doll_style.py`
+#   ★ **数值不在这里** —— 全部住在 `doll_style/doll_style.py`
 #     （FIGURE_HEAD_Y_STRETCH / DOLL_HEAD_Y_STRETCH）。改第二个模型只改那一处。
 HEAD_Y_STRETCH_BY_SHAPE = {
     "figure": doll_style.FIGURE_HEAD_Y_STRETCH,
@@ -2518,12 +2525,12 @@ STYLE_FIGURE = {
 #   只是量级太小被木纹吃掉。⇒ 嘴 0.048 → **0.105**（1.05mm，与鼻同档）。
 #   鼻：`nose_w=0.085` 而环向角间距 0.039rad（160 段）⇒ 只够 **2.2 个采样点**，
 #   横向形状必然塌成一根尖。⇒ 加宽到 0.135（≈3.5 点，能读出鼻翼）。
-# ★★ Q 版玩偶的长相参数表**已移到 `第二模型/doll_style.py`**（2026-10-18 拆分）。
+# ★★ Q 版玩偶的长相参数表**已移到 `doll_style/doll_style.py`**（2026-10-18 拆分）。
 #   为什么移：figure（写实雕像）与 doll（Q 版玩偶）**共用**几何骨架，
 #   真正不同的只有长相参数 —— 而长相是各自独立演进的，混在一张文件里只会
 #   互相污染（本项目踩过「给 doll 的值写进 STYLE_FIGURE、doll 保持老值」：
 #   参数从未生效、读数恒定、几何看起来完全正常，**不报任何错**）。
-#   ⚠️ 这里是**引用**不是拷贝：改参数只改 第二模型/doll_style.py 一处。
+#   ⚠️ 这里是**引用**不是拷贝：改参数只改 doll_style/doll_style.py 一处。
 STYLE_DOLL = doll_style.STYLE_DOLL
 FIGURE_STYLES = {"figure": STYLE_FIGURE, "doll": STYLE_DOLL}
 
@@ -5696,7 +5703,8 @@ def _t_http_contract() -> None:
     _src = open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
                               "board_engine.py"), "r", encoding="utf-8").read()
     _emitted = set(_re.findall(r'"(X-[A-Za-z-]+)"', _src))
-    _not_exposed = sorted(h for h in _emitted if h not in EXPOSE_HEADERS)
+    _not_exposed = sorted(h for h in _emitted
+                          if h not in EXPOSE_HEADERS and h not in INFRA_X_HEADERS)
     _ck("发出的每个 X-* 头都在 EXPOSE_HEADERS 名单里（防漂移）", not _not_exposed,
         ("未暴露：" + "、".join(_not_exposed)) if _not_exposed
         else f"{len(_emitted)} 个全部已暴露")
@@ -6594,6 +6602,7 @@ def _t_solid() -> None:
     # ---- 响应头契约（防漂移守卫）----
     _sub("响应头契约：实际发出的每个 X-* 都在 EXPOSE_HEADERS 里")
     exposed = set(EXPOSE_HEADERS)
+    # 排除 INFRA_X_HEADERS：server.py 的全局安全头不是给 JS 读的业务数据。
     drift = []
     probes = [("/api/solid/build", {"shape": "vase"}, "solid"),
               ("/api/carve/board", None, "carve")]
@@ -6605,7 +6614,7 @@ def _t_solid() -> None:
         if rr.status_code != 200:
             continue
         for h in rr.headers.keys():
-            if h.startswith("X-") and h not in exposed:
+            if h.startswith("X-") and h not in exposed and h not in INFRA_X_HEADERS:
                 drift.append(f"{tag}:{h}")
     _ck("所有自定义 X-* 响应头均已列进 EXPOSE_HEADERS（跨源才读得到）",
         not drift, f"漏列：{sorted(set(drift))}")
@@ -7500,7 +7509,7 @@ def _t_solid() -> None:
             _ck(f"[{_shape}] {_nm}：符号须正确（{'凸' if _sign > 0 else '凹'}）",
                 _rel * _sign > 0,
                 f"净起伏 {_rel * 10:+.2f} mm")
-            # ★ 单项阈值覆盖（按造型分档，见 第二模型/doll_style.py
+            # ★ 单项阈值覆盖（按造型分档，见 doll_style/doll_style.py
             #   FACE_DET_PCT_OVERRIDE）：Q 版玩偶**没有明显双眼皮**，用与写实
             #   立像同一条 3.00% 阈值会强制它可见 —— 而它一旦够深，角向窗在
             #   鼻梁处的残留就把两个褶连成**横贯全脸的刀刃**（白模实测定位）。
@@ -7921,7 +7930,7 @@ def _t_solid() -> None:
         #     不共享深度尺度 ⇒ 眼窝一加深就把 brow_h 顶上去（0.170→0.190→0.240），
         #     眉凸 5.06mm = 头高 11.8% ⇒ 截图读成两道粗横杠，与参考图相反，
         #     而且「改主项会连带打崩次级项」。眼窝深只作对照打印。
-        #   ★ 阈值住在 第二模型/doll_style.py（BROW_BAND），不在这里。
+        #   ★ 阈值住在 doll_style/doll_style.py（BROW_BAND），不在这里。
         _brow_mm = _st["brow_h"] * _Rh * 10.0
         _eye_mm = _st["eye_depth"] * _Rh * 10.0
         _brow_hd_cm = 2.0 * _Rh * HEAD_Y_STRETCH_BY_SHAPE.get(_shape, HEAD_Y_STRETCH)

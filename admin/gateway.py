@@ -124,6 +124,36 @@ PATH_PREFIX = _read_or_create_path()
 GATE_KEY = _read_or_create_gate()
 GATE_HEADER = "X-Admin-Gate"
 
+
+def _warn_source_conflicts():
+    """
+    环境变量（.env）与本地文件的取值不一致时告警。
+
+    ★ 为什么要告警而不是静默取环境变量：
+      两者都「存在且不同」意味着有人改了 .env 却没同步文件，或反过来。
+      此时真正生效的是 .env，但运维看 `admin/.admin_path` 会以为入口是另一个——
+      排查时会一头雾水（「明明文件里是这个路径，怎么 404」）。
+      只在启动时说一句，不打印密钥本体。
+    """
+    def _read(path):
+        try:
+            with open(path, "r", encoding="utf-8") as fp:
+                return fp.read().strip()
+        except OSError:
+            return ""
+
+    if (os.getenv("ADMIN_PATH_PREFIX") or "").strip():
+        f = _read(_PATH_FILE)
+        if f and f.strip("/") != PATH_PREFIX.strip("/"):
+            print("[warn] ADMIN_PATH_PREFIX 与 admin/.admin_path 不一致，"
+                  "以 .env 为准；当前入口：%s" % PATH_PREFIX)
+    if (os.getenv("ADMIN_GATE_KEY") or "").strip():
+        if _read(_GATE_FILE) not in ("", GATE_KEY):
+            print("[warn] ADMIN_GATE_KEY 与 admin/.admin_gate 不一致，以 .env 为准")
+
+
+_warn_source_conflicts()
+
 # ---- IP 白名单 ----
 IP_WHITELIST_ENABLED = _env_bool("ADMIN_IP_WHITELIST", False)
 
