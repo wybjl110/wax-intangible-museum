@@ -1,7 +1,7 @@
-# 第二模型：Q 版玩偶（doll）
+# Q 版玩偶参数层（doll_style）
 
-这个文件夹是**第二个模型**的全部参数层。你改第二个模型，只改这里；
-`board_engine.py`（刻板引擎 / 第一个模型）里**不再留任何第二模型的数值**。
+这个文件夹是**玩偶模型**的全部参数层。你改玩偶模型，只改这里；
+`board_engine.py`（刻板引擎 / 第一套模型）里**不再留任何玩偶模型的数值**。
 
 ---
 
@@ -39,12 +39,14 @@ C:/Users/yueyue/.workbuddy/binaries/python/envs/default/Scripts/python.exe doll_
 
 ## 2. 怎么被加载的
 
-`board_engine.py` 用 `importlib` 按**文件路径**加载它 —— 因为目录名是中文
-「第二模型」，不是合法 Python 包名，写 `from 第二模型.x import y` 是语法错误。
+`board_engine.py` 用 `importlib` 按**文件路径**加载它。历史上目录叫
+「第二模型」（中文，不是合法 Python 包名，`from 第二模型.x import y` 是语法错误），
+现按 ASCII 规范已改名 `doll_style/`；按路径加载的写法保留——参数层不是包，
+这样加载可以脱离包结构，改文件名也不会破坏 import 链。
 
 ```python
 # board_engine.py 顶部
-_DOLL_STYLE_PATH = str(Path(__file__).resolve().parent / "第二模型" / "doll_style.py")
+_DOLL_STYLE_PATH = str(Path(__file__).resolve().parent / "doll_style" / "doll_style.py")
 _spec = importlib.util.spec_from_file_location("doll_style", _DOLL_STYLE_PATH)
 doll_style = importlib.util.module_from_spec(_spec)
 sys.modules["doll_style"] = doll_style      # 必须先注册再 exec

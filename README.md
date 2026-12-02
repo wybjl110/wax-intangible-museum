@@ -148,6 +148,9 @@ python auxiliary/scripts/verify_gene_bank.py  # 建库阶段数据模型 + 治�
 ├── board_engine.py            # 3D 刻板引擎（工艺常量 + 几何建模 + 刻刀预设 + GLB/STL 导出
 │                              #   + HTTP 接口 + 全量自检）；原先由 4 个模块 + 8 个自检脚本合并而来
 ├── pattern_search.py          # 双向量检索（文本 / 图像），numpy 与 FAISS 自适应
+├── pattern_repair.py          # 修复链第 1 段：残片 → 母题判定 → 同母题变体（三档标定来自留一法）
+├── culture_compliance.py      # 对外文案合规闸 G1-G7（G1-G4 block，G5-G7 只提示；不拦出图）
+├── http_errors.py             # HTTP 错误响应契约单一来源（404/405 的 server 与 admin 共用判定）
 ├── requirements.txt           # Python 依赖
 ├── start_server.bat / .sh     # 本地启动（Windows 双击 / macOS·Linux 执行）
 ├── stop_server.bat            # 停止服务
@@ -232,7 +235,7 @@ python auxiliary/scripts/verify_gene_bank.py  # 建库阶段数据模型 + 治�
 ├── docs/                      # 交付文档与计划书（不参与部署）
 │   ├── 使用说明.md            #   接收方先读这一页
 │   ├── UPLOAD_CHECKLIST.md    #   上线前勾选清单
-│   └── plan/                  #   项目计划书与评审记录（docx / md / html）
+│   └── plan/                  #   项目计划书终稿 + 结构单元标准（中间稿已清）
 │
 ├── srxz.db                    # SQLite：用户 / 管理员 / 角色权限 / 审计（运行时生成）
 └── db/srxz_search.db          # SQLite：纹样库 + 采集治理三区（★ 唯一真源，勿手改）
@@ -254,6 +257,19 @@ python auxiliary/scripts/verify_gene_bank.py  # 建库阶段数据模型 + 治�
 > **`auxiliary/` 的判定标准**（避免以后又搬乱）：不在任何运行时链路上、不被产品代码 import、
 > 删掉后系统照常启动。与之相对，`governance/checks/` **不是** aux——它守的是模块契约，
 > 改后端必须同步改断言，所以跟模块放一起。
+
+### HTML ↔ 后端对应关系（查关联先看这张表）
+
+| HTML | 后端模块 | 接口前缀 | 说明 |
+|---|---|---|---|
+| `pages/index.html`（+ 根部署版 `index.html`，由 `deploy/sync_index.py` 生成） | `pattern_search.py` / `ai_studio.py` / `db/binding.py` | `/api/search/*` `/api/ai/*` | 主站单文件 SPA；数据两条通道：构建期注入 `patternData` + 运行期接口分页 |
+| `pages/governance.html` | `governance/admin_api.py` / `pattern_repair.py` / `culture_compliance.py` | `/api/governance/*`（管理前缀下）/ **`/api/repair/*` `/api/compliance/*`（应用根）** | 管理面板走带 Gate/Bearer 的 `api()`；修复与合规是公开接口，必须走不带前缀的 `pub()`——混用即 404，有静态断言钉着 |
+| `pages/user-agreement.html` | 无后端（纯静态） | — | 注册页勾选的《用户协议》 |
+| `js/print3d-studio.js` + `three.module.js` + `OrbitControls.module.js` | `board_engine.py` | `/api/board/*` | 三维刻板；js 与 py 是两套实现（py 为真源，js 为本地回退），几何由 `verify_board_geometry.mjs` 守 |
+| `js/chart.umd.min.js` | `governance/admin_api.py`（主动学习曲线） | `/api/governance/al/*` | 本地副本，原走 CDN 部分网络被重置 |
+| `js/pattern-library.js` | `pattern_search.py` | `/api/search/*` | 首页交互层，`?v=20261107` 缓存戳 |
+
+> 唯一没有 HTML 的后端模块：`watchdog.py`（独立守护进程，靠 6s 打 `/api/ai/health` 探活）与 `wsgi.py`（生产入口）。
 
 ### 管理员后台入口（固定值）
 
