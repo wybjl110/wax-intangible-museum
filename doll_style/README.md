@@ -27,7 +27,7 @@
 想先自查（不碰后端、不用重启动）：
 
 ```bash
-cd /d/webui/SRXZ/第二模型
+cd /d/webui/SRXZ/doll_style
 C:/Users/yueyue/.workbuddy/binaries/python/envs/default/Scripts/python.exe doll_preview.py
 ```
 

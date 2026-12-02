@@ -19,6 +19,12 @@ admin/.admin_path
 admin/.admin_gate
 admin/.admin_jwt_secret
 admin/.admin_master
+admin/.first_pwd
+# ★ 固定管理入口与 Gate Key 的台账（明文密钥，只留本机，绝不入库）
+admin/admin-entry.csv
+# 以上为本机密钥目录；*.local.pwd 供临时查看初始口令，用完即删
+# 治理采集脱敏指纹盐（本地自动生成，绝不入库）
+governance/.pii_salt
 
 # ========== Python ==========
 __pycache__/
@@ -92,6 +98,13 @@ temp/
 *.tmp
 *.bak
 *.orig
+# SQLite 运行时附属文件（WAL/SHM），跟 *.db 一样不入库
+*.db-wal
+*.db-shm
+# 文档流水线产物（Word/HTML 中间件），不属于站点代码
+output/
+# 文档处理工具的缓存
+.slidep/
 
 # ========== 本地工作目录 ==========
 # .workbuddy/ 是本地状态，与代码无关，不应入库：
@@ -115,3 +128,11 @@ db/backups/
 # ========== Office 二进制（本地源稿 / 备份，非源码）==========
 *.pptx
 *.ppt
+
+# ========== 工具链运行态（每次跑都会变，且写着本机绝对路径）==========
+# docs/plan/.pipeline-state.yaml 里 output_docx_path 是 D:/webui/... 这类本机路径，
+# 提交进去只会产生无意义 diff 并把本机目录结构带进版本库。
+.pipeline-state.yaml
+
+# ========== 来源不明的本机扫描配置（无任何代码引用）==========
+.security/

@@ -69,7 +69,7 @@ db/srxz_search.db 的 pattern 表                    ← ★ 唯一真源
 | 页面体积 | 源文件 1.18MB → 506KB（瘦身 431KB） | 数据不再内嵌 |
 | 后端版样库 | `ai_studio.py` 改查库 | 不再解析 HTML |
 | 导入器定位 | 降级为**一次性迁移工具** | 日常维护直接改库 |
-| 一致性校验 | `db/binding_test.py` 28 项 + `verify_deploy.py` 5 项 | 逐字段比对注入数据与库内容 |
+| 一致性校验 | `db/binding_test.py` 28 项 + `auxiliary/scripts/verify_deploy.py` 5 项 | 逐字段比对注入数据与库内容 |
 
 **降级链**：数据库 → HTML 内联数据（旧版兼容）→ 空列表。
 库不可用时页面仍能打开（纹样库为空），并在前端控制台明确告警。
@@ -97,7 +97,7 @@ db/srxz_search.db 的 pattern 表                    ← ★ 唯一真源
 
 | 口径 | 条数 | 含义 | 用在哪 |
 |---|---|---|---|
-| 全库 | 709 | 全部田野采集记录，含 661 条 `display=0` | **AI 版样库**（`ai_studio` 版样锚点要全量 709 条） |
+| 全库 | 709 | 全部田野采集记录，含 661 条 `display=0` | **AI 版样库**（`ai_studio` 版样锚点要全量，已显式固定为 `full` 口径） |
 | 可见 | 48 | `display != 0`，进了纹样库展示、有详情页 | **检索接口 / 筛选面板 / 覆盖率** |
 
 页面文案「浏览 48 个深度录入豆染纹样（共 458 种授权）」印证了这个口径。
@@ -177,16 +177,28 @@ python db/import_pattern_library.py --verify       # 对账
 **隐藏记录注入策略**（见 `db/binding.py` 的 `HIDDEN_MODE`）：
 公开列表、详情、向量检索始终只认 `display != 0`；但首页为了让 12 处
 同步读 `patternData` 的老代码零改动，历史上把全量 26 字段注入 HTML。
-`PATTERN_HIDDEN_MODE` 提供三档，**默认 `full` 保持既有页面零变化**：
+`PATTERN_HIDDEN_MODE` 提供三档，**2026-11-18 起默认 `strict`**：
 
 | 值 | 行为 | 影响 |
 |---|---|---|
-| `full`（默认） | 隐藏记录 26 字段全量注入 | 兼容现状；草稿档案长文本会出现在页面源码 |
-| `compact` | 隐藏记录只保留检索/展示必需字段，长文本与溯源细节清空 | **可无损启用**：条数不变、可见记录逐字段不变、前端不缺键 |
-| `strict` | 完全不注入隐藏记录 | 首页精选 6 条中 5 条、濒危区、3D 下拉、导出全部、AI 版样库口径都会变，**切换前需业务确认** |
+| `strict`（**默认**） | 完全不注入隐藏记录 | 后台「隐藏」= 首页下架。条数 2889 → 2228；濒危区 4 → 3 条；民族下拉 47 → 9；产地 28 → 12 |
+| `compact` | 隐藏记录只保留检索/展示必需字段，长文本与溯源细节清空 | 条数不变、可见记录逐字段不变、前端不缺键（下架仍不可用） |
+| `full` | 隐藏记录 26 字段全量注入 | 历史口径；草稿档案长文本会出现在页面源码，下架在首页不生效 |
+
+**为什么改默认值**：管理员在后台把纹样设为「隐藏」(display=0) 之后，旧口径
+（`full`）仍把它完整注入首页 —— 下架操作在公开页面不生效，且未确权档案的
+全文暴露在页面源码里。这在产品语义上是错的，所以默认改为 `strict`。
+
+**AI 版样库不受影响**：`ai_studio._records_from_db()` 显式传
+`hidden_mode="full"`。版样锚点的 `min_score` 阈值是在全量上标定的，
+跟着首页口径缩水会让生图匹配质量静默下降（且不报错），因此两者必须解耦。
+
+**缓存指纹已加固**：`payload_signature()` 现在是
+`(总条数, 最大 updated_at, 可见条数)`。加「可见条数」是因为运维用 SQL 直接
+`UPDATE pattern SET display=0` 时通常不碰 `updated_at` —— 少了这一维，
+首页缓存不会失效，下架要等到下一次任意改动才「突然」生效。
 
 `meta.hiddenMode` 会如实上报当前档位，`db/binding_test.py` 对三档逐项断言。
-本次改动只落地策略与测试，没有擅自把默认值改成 `strict`。
 
 **筛选状态进 URL**：`js/pattern-library.js` 用 `pl_q / pl_eth / pl_cat /
 pl_craft / pl_rights / pl_sort / pl_page / pl_size` 同步筛选状态，
@@ -411,7 +423,7 @@ print(e.ENCODER.status())
 | `CLIP_USE_MODELSCOPE` | `0` | 默认直接读取 `db/models/clip_cn_vit-b-16.pt`；首次下载权重时设 `1` 走 ModelScope |
 | `EMBED_DEVICE` | `cpu` | `cpu` / `cuda` |
 | `EMBED_BATCH` | `16` | 批量编码大小 |
-| `PATTERN_HIDDEN_MODE` | `full` | 首页注入载荷里隐藏记录的策略：`full` / `compact` / `strict`，见 1.4.2 |
+| `PATTERN_HIDDEN_MODE` | `strict` | 首页注入载荷里隐藏记录的策略：`full` / `compact` / `strict`，见 1.4.2 |
 | `FACETS_TTL` | `60` | 分面缓存秒数；数据指纹变化会立即失效，不用等 TTL |
 | `SEARCH_CLEANUP_TOKEN` | 空 | `cleanup-uploads` 的调用令牌；未配置时只允许 `127.0.0.1` / `::1` |
 

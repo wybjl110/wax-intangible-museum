@@ -107,7 +107,7 @@ python server.py                       # 监听 0.0.0.0，局域网可访问
 **第一关（最重要）：真实纹样素材验证**
 
 ```bash
-python verify_real.py               # 用项目内 64 张真实纹样图跑全链路
+python auxiliary/scripts/verify_real.py        # 用项目内 64 张真实纹样图跑全链路
 ```
 
 >⚠️ **任何涉及图像处理的改动，必须先跑这一关。**
@@ -122,7 +122,9 @@ python verify_real.py               # 用项目内 64 张真实纹样图跑全�
 python board_engine.py              # 刻板引擎离线全量自检（254 项断言，含几何/导出/
                                     #  参数同步/缓存隔离/极端与恶意输入/逻辑对抗/并发）
 python board_engine.py --live       # 追加真实 HTTP + waitress 生产模式并发压测（+19 项）
-python verify_deploy.py             # 部署完整性
+python auxiliary/scripts/verify_deploy.py     # 部署完整性
+python auxiliary/scripts/verify_html_links.py # HTML 引用有效性 + 服务端可访问性
+python auxiliary/scripts/verify_gene_bank.py  # 建库阶段数据模型 + 治理接口
 ```
 
 > 刻板相关自检已全部并入 `board_engine.py` 的 `selftest()`（按项目约定：
@@ -141,22 +143,72 @@ python verify_deploy.py             # 部署完整性
 .
 ├── server.py                  # Flask 主服务（API + 静态资源）
 ├── wsgi.py                    # 生产 WSGI 入口（waitress / gunicorn）
+├── watchdog.py                # 进程守护（崩溃拉起 / 6s 自愈），由 start_server.bat 调用
 ├── ai_studio.py               # AI 工坊「生图质量」模块：传统版样库 + 提示词工程 + 出图质检 + 离线自检
 ├── board_engine.py            # 3D 刻板引擎（工艺常量 + 几何建模 + 刻刀预设 + GLB/STL 导出
 │                              #   + HTTP 接口 + 全量自检）；原先由 4 个模块 + 8 个自检脚本合并而来
+├── pattern_search.py          # 双向量检索（文本 / 图像），numpy 与 FAISS 自适应
 ├── requirements.txt           # Python 依赖
-├── diagnose_ai.py             # AI 生图链路分层诊断工具（含前端接口一致性检查）
-├── verify_deploy.py           # 部署完整性自检
-├── verify_real.py             # 真实纹样素材全链路验证（64 张真实图）★ 第一关
+├── start_server.bat / .sh     # 本地启动（Windows 双击 / macOS·Linux 执行）
+├── stop_server.bat            # 停止服务
 ├── .env.example               # 配置模板（复制为 .env 使用）
 ├── vercel.json                # Vercel 部署配置
+├── index.html                 # ★ 部署版首页（INDEX_STYLE=deploy 时使用，勿删）
+│
+├── admin/                     # 管理员子系统（独立密钥 / JWT / RBAC / 审计，与 auth 完全隔离）
+├── auth/                      # 普通用户鉴权（JWT + Refresh Token）
+├── security/                  # 限流 / CSRF / 校验 / 签名 / 上传防护
+├── governance/                # 非遗数据治理流水线（采集→合规→核验→归档→脱敏）
+│   ├── collector/             # ★ 采集器子包：采集链路全部模块集中在此
+│   │   ├── collector.py       # 采集编排（分页/增量/断点续采/配额/熔断）
+│   │   ├── collector_api.py   # 采集门面（业务层唯一入口）
+│   │   ├── parser.py          # 自适应解析 adaptive-v2（结构化→元信息→中文标签启发式）
+│   │   ├── desensitize.py     # 入库前脱敏（盐化指纹，PII 原文不落库）
+│   │   ├── robots.py          # RFC 9309 robots 判定（path+query）
+│   │   ├── discovery.py       # 候选 URL 发现（只出候选，不自动开抓）
+│   │   ├── health.py          # 改版感知（只告警，不改选择器）
+│   │   ├── manual_intake.py   # 人工采集素材补采
+│   │   ├── samples/           # 离线样本 JSON（自检用）
+│   │   └── sources/           # 采集源配置样例（YAML）
+│   ├── admin_api.py           # 治理后台接口（挂在管理端隐形路径下）
+│   └── checks/                # 离线自检（本地模拟站点，不联网）
+│
+├── db/                        # 数据层
+│   ├── srxz_search.db         # ★ 纹样库真源（2889 条 + 采集区三表 crawl_*）
+│   ├── binding.py             # 首页数据注入（patternData）
+│   ├── search.py              # 检索索引与向量
+│   ├── gene_bank.py           # ★ 建库阶段：三维标注 / 结构单元 / 语义 / 知识图谱
+│   ├── schema_gene_bank.sql   #   建库表结构（SQLite）
+│   ├── schema_gene_bank_mysql.sql  # 建库表结构（MySQL 8）
+│   ├── import_pattern_library.py  # 扩库导入（批次台账 / SHA-256 去重 / 序号只追加）
+│   └── backups/               # 迁移前备份
+│
+├── deploy/                    # 部署脚本与 nginx / systemd 配置
+│   └── sync_index.py          # 生成根目录部署版 index.html（路径加前缀）
+│
+├── auxiliary/                 # ★ 辅助代码区：不决定业务、不参与运行，删掉系统照常跑
+│   ├── scripts/               # 自检与诊断（原先散在根目录 scripts/）
+│   │   ├── verify_real.py     #   真实素材全链路验证（64 张真实图）★ 第一关
+│   │   ├── verify_deploy.py   #   部署完整性（命名/密钥/引用/路由/注入）
+│   │   ├── verify_html_links.py     # HTML 引用有效性 + 服务端可访问性
+│   │   ├── verify_carve_baseline.py # 刻板基线对照实验
+│   │   ├── verify_retrieval_baseline.py # 检索基线对照实验
+│   │   ├── verify_board_geometry.mjs    # 前端「本地回退」三维几何自检
+│   │   ├── verify_gene_bank.py  # 建库阶段数据模型 + 治理接口自检（临时库副本）
+│   │   └── diagnose_ai.py     #   AI 生图链路分层诊断
+│   ├── tools/                 # 一次性离线工具（不进任何请求链路）
+│   │   ├── ppt_from_pdf/      #   PPT 拆页与版面处理
+│   │   └── rag_builder/       #   RAG 知识库构建（原挂在 public/ 下，可被公网下载源码）
+│   ├── figures/               # 架构图/示意图生成器（PowerPoint 形状绘制）
+│   └── archive/               # 归档区：历史孤立页面 / 旧打包，仅备回溯
 │
 ├── frontend/public/
 │   ├── pages/
-│   │   ├── index.html         # 主站（单文件 SPA）
+│   │   ├── index.html         # 主站（单文件 SPA，本地开发用）
+│   │   ├── governance.html    # 管理员治理后台（需隐形路径 + Gate Key + 账号）
+│   │   ├── user-agreement.html
 │   │   ├── js/
 │   │   │   ├── print3d-studio.js      # 3D 刻板引擎（渲染 + 交互 + GLB 解析 + 接口寻址薄封装）
-│   │   │   ├── verify_board_geometry.mjs  # 前端「本地回退」几何自检（后端自检覆盖不到）
 │   │   │   ├── chart.umd.min.js       # Chart.js 本地副本（原先走 jsDelivr CDN，部分网络被重置）
 │   │   │   ├── three.module.js
 │   │   │   └── OrbitControls.module.js
@@ -167,21 +219,71 @@ python verify_deploy.py             # 部署完整性
 │   ├── database/              # 素材数据库
 │   │   ├── batik-pattern/     # 纹样图库（assets 按拼音分民族）
 │   │   ├── cultural-product/  # 衍生产品
-│   │   ├── team-member/       # 团队成员
-│   │   └── diao-yan-slides/   # 调研图片
+│   │   └── pattern-library/   # 外部接入纹样库（thumbs 为 WebP 缩略图，Git LFS）
 │   │
 │   ├── chroma_knowledge/      # 知识库（纹样 PDF / 视频）
 │   │   ├── batik-pattern-library/   # 按纹样分类
 │   │   ├── kaili-research/          # 凯里纹样调研
 │   │   └── batik/                   # 工艺视频
-│   │
-│   └── build_rag_db.py/       # RAG 知识库构建脚本（独立工具）
 │
-└── srxz.db                    # SQLite 数据库（运行时生成，不入库）
+├── doll_style/                # Q 版玩偶（doll）参数层，由 board_engine 按路径加载（原「第二模型」）
+├── static/                    # 运行时目录（上传临时/预览/svg/glb），内容不入库
+├── logs/                      # 运行日志（不入库）
+├── docs/                      # 交付文档与计划书（不参与部署）
+│   ├── 使用说明.md            #   接收方先读这一页
+│   ├── UPLOAD_CHECKLIST.md    #   上线前勾选清单
+│   └── plan/                  #   项目计划书与评审记录（docx / md / html）
+│
+├── srxz.db                    # SQLite：用户 / 管理员 / 角色权限 / 审计（运行时生成）
+└── db/srxz_search.db          # SQLite：纹样库 + 采集治理三区（★ 唯一真源，勿手改）
 ```
 
 > **命名规范**：所有目录与文件名统一使用 ASCII（英文/拼音/数字/连字符），
 > 确保在 Windows / macOS / Linux 及 GitHub 上均不会乱码或链接失效。
+> 唯一的例外是交付文档（`docs/使用说明.md`、`deploy/部署说明.md`）与 PPT 备份，
+> 它们不参与部署，已在 `auxiliary/scripts/verify_deploy.py` 的 `NON_RUNTIME_CN` 清单中显式豁免。
+>
+> ⚠️ **另有一条硬约束：不得使用 Windows 保留设备名**——`aux`、`con`、`prn`、`nul`、
+> `com1`~`com9`、`lpt1`~`lpt9`（含带扩展名的 `aux.py` 之类）。这不是风格问题：
+> 实测在 Git Bash 下 `mkdir aux` **能建成功**，但之后 `git status` 报
+> `could not open directory 'aux/'`、`PowerShell` 与 Python 原生 API 都把它解析成
+> AUX 字符设备（`os.path.exists('aux')` 返回 `False`，而 `os.path.exists('aux/scripts')`
+> 返回 `True`），只有 MSYS 的 `ls` 看得见。本目录原名 `aux/` 已因此改为
+> **`auxiliary/`**，不要再改回去。
+>
+> **`auxiliary/` 的判定标准**（避免以后又搬乱）：不在任何运行时链路上、不被产品代码 import、
+> 删掉后系统照常启动。与之相对，`governance/checks/` **不是** aux——它守的是模块契约，
+> 改后端必须同步改断言，所以跟模块放一起。
+
+### 管理员后台入口（固定值）
+
+管理后台不在导航里直接暴露，需要三样东西同时正确才能登录：
+
+| 要素 | 说明 |
+|---|---|
+| 管理入口路径 | 固定值，形如 `/_adm_srxz_xxxxxx`，由 `.env` 的 `ADMIN_PATH_PREFIX` 决定 |
+| 二次密钥 Gate Key | 固定值，所有管理接口都要带 `X-Admin-Gate` 头 |
+| 管理员账号 | 由 `python -m admin.cli init` / `create-admin` 创建 |
+| 允许登录账号 | 可选单账号锁定，`.env` 的 `ADMIN_ALLOWED_USERS`（逗号分隔，留空=不限制） |
+
+> **单账号锁定**：设了 `ADMIN_ALLOWED_USERS` 后，名单外的账号**即使密码正确**也返回
+> 「账号或密码错误」，且响应耗时与真实校验对齐，不能被用来枚举账号。
+> 与「库里只有一个账号」不同——这是**约束**，后来新增的账号同样进不来。
+> 注意：自检脚本会自建测试账号，已在 `governance/checks/*.py` 里把测试账号并入白名单，
+> 否则会被这条约束挡成 401。
+
+```bash
+python -m admin.cli show-entry     # 打印入口路径 + Gate Key（含明文，勿贴公开渠道）
+```
+
+- 值存在 `.env`（不入库），并同步到 `admin/.admin_path`、`admin/.admin_gate` 作为兜底；
+  台账另存 `admin/admin-entry.csv`（**同样不入库**，已在 `.gitignore` 白名单外）。
+- **改值后必须重启服务**，旧入口会立刻失效（返回 404，与「路径不存在」不可区分）。
+- 缺 Gate 头或密钥错误时，接口一律返回 `{"code":404,"msg":"资源不存在"}` —— 这是
+  `admin` 侧 `errorhandler(404)` 的**防路径枚举**设计，不是路由没挂载。
+  判别方法：带上正确 Gate 后若变 401（缺管理员令牌），说明路由与网关都正常。
+- 安全取向：本机/内网用「分组可读」的固定串便于反复输入；公网部署请换成
+  `secrets.token_urlsafe(48)` 的高熵串（见 `.env.example` 的说明与失败锁定参数）。
 
 ### 素材访问路径
 
@@ -229,7 +331,7 @@ python verify_deploy.py             # 部署完整性
 A：先跑诊断脚本确认问题层级：
 
 ```bash
-python diagnose_ai.py
+python auxiliary/scripts/diagnose_ai.py
 ```
 
 若后端正常，说明是浏览器侧问题 —— 确认是用 `http://127.0.0.1:5000` 访问而非双击 HTML。
@@ -535,8 +637,8 @@ Failed to execute 'json' on 'Response': Unexpected end of JSON input
 → 端口归属」逐层给证据：
 
 ```bash
-python diagnose_ai.py          # 离线，不消耗生图额度
-python diagnose_ai.py --live   # 追加一次真实出图（消耗 1 次额度）
+python auxiliary/scripts/diagnose_ai.py          # 离线，不消耗生图额度
+python auxiliary/scripts/diagnose_ai.py --live   # 追加一次真实出图（消耗 1 次额度）
 ```
 
 成因与对应处理：
@@ -586,7 +688,7 @@ helper（`apiUrl` / `resolveApiBase` / `readJsonResponse`）是 `index.html` 经
 函数声明、挂在全局，模块里可直接复用；模块内只做「有则复用、无则退回同源」的薄封装
 （`api()` / `resolveApi()` / `httpError()`），**不另写一套寻址逻辑**。
 ⚠️ 写死 `fetch('/api/carve/...')` 会让整个 3D 刻板模块在静态服务器伺服下（Live Server 等）
-全部打偏到静态服务器上拿 404 —— `diagnose_ai.py` 现在会连 `js/*.js` 一起检查这一点，
+全部打偏到静态服务器上拿 404 —— `auxiliary/scripts/diagnose_ai.py` 现在会连 `js/*.js` 一起检查这一点，
 并且会**正向断言 `api()` 确实被调用**（防止「定义了薄封装却没接上」的假绿）。
 
 **前端与后端的图像/参数契约**（三处曾经不一致，已修）：
@@ -720,7 +822,7 @@ helper（`apiUrl` / `resolveApiBase` / `readJsonResponse`）是 `index.html` 经
 上传 GitHub 前建议跑一次完整校验：
 
 ```bash
-python verify_deploy.py
+python auxiliary/scripts/verify_deploy.py
 ```
 
 覆盖 7 组检查：文件系统命名、Python 编码、GitHub 规范文件、密钥扫描、
@@ -738,10 +840,10 @@ python board_engine.py
 
 # 前端「本地回退」几何（后端不可用时走的 buildReliefGeometry，
 #     是后端自检够不到的唯一代码路径；需与本文件同级存在 three.module.js）
-node frontend/public/pages/js/verify_board_geometry.mjs
+node auxiliary/scripts/verify_board_geometry.mjs
 
 # HTML 链接与资源可达性
-python verify_html_links.py
+python auxiliary/scripts/verify_html_links.py
 ```
 
 3D 刻板的**真实浏览器端到端**（需先起好后端与静态服务器；两种伺服方式各 17 项，
@@ -755,7 +857,7 @@ NODE_PATH=<node-workspace>/node_modules node .workbuddy/tmp/e2e_carve.js both
 链路级排障（超时口径 / 前端语法 / 路由契约 / 版样库 / 端口归属，全程不触网）：
 
 ```bash
-python diagnose_ai.py          # 加 --live 才真的出一次图
+python auxiliary/scripts/diagnose_ai.py          # 加 --live 才真的出一次图
 ```
 
 ---
