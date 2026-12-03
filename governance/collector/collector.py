@@ -8,6 +8,8 @@
   · 单站串行 + 分级限速（interval_min/max 随机）
   · 全局日配额硬上限 4200，超限排队
   · 熔断：连续 N 次 403/429 → 暂停 24h，期间不换 IP/UA 绕过
+  · Retry-After 优先于我们的间隔：站点说多久再来就等多久，冷却期内一个请求都不发
+    （短冷却在限速里等完，长冷却由入口硬闸拒发并暂停任务保留游标；不算失败、不熔断）
   · 不携带 Cookie、不处理登录态；401/402 直接 skip
   · 快照原文 + SHA-256，90 天留存
   · 幂等：以 (source_id, url_hash, version) 为唯一键
@@ -59,7 +61,7 @@ def _cooldown_key(sid):
 #   由下一轮/熔断机制接手。不无限记录导致状态永不过期。
 _RETRY_AFTER_CAP = 3600
 # ★ 单次阻塞等待上限：冷却期超过它就**不在限速里干等**，改由 fetch_html
-#   入口硬闸直接拒发请求（上报 throttled，交给任务暂停/熔断）。
+#   入口硬闸直接拒发请求（上报 cooldown，交给主循环暂停任务并保留游标）。
 #   为什么不硬睡：Retry-After 可能是 3600s，同步 sleep 会把采集线程挂死一小时，
 #   还会被 watchdog 误判为失去响应。合规要求的是「不发请求」，不是「必须阻塞线程」。
 _COOLDOWN_INLINE_MAX = 60
@@ -453,10 +455,13 @@ def fetch_html(url, source):
     # ★ 入口硬闸：站点 Retry-After 冷却期未过就**一个请求都不发**。
     #   这是「服务器说多久后再来」的最终保障 —— 无论调用方从哪条路径进来
     #   （单源/批量/分页/索引展开/预览），都绕不过这里。
-    #   返回 throttled 而不抛错，让上层复用既有的暂停/熔断处置。
+    #   ★ 用独立的 `cooldown` 标记而不是普通 throttled：冷却期是我们**主动不发**，
+    #     不是站点拒绝了这个 URL。若混进 throttled 链路，会（1）往 crawl_item 写
+    #     一条并不存在的失败记录、（2）触发 record_throttle 熔断 24 小时 ——
+    #     而 Retry-After 可能只有 45 秒，等于过度惩罚。正确处置是「暂停任务、留游标」。
     cool = cooldown_remaining(source["source_id"])
     if cool > 0:
-        return {"url": url, "status": 429, "throttled": True,
+        return {"url": url, "status": 0, "cooldown": True,
                 "retry_after": cool, "cooldown_until": int(time.time()) + cool,
                 "error": "站点冷却中（Retry-After 剩余 %ds），本轮不请求" % cool}
 
@@ -465,6 +470,15 @@ def fetch_html(url, source):
     for attempt in range(attempts):
         if attempt:
             respect_rate_limit(source, status=last_status)
+            # ★ 5xx 也可能带 Retry-After：等过一次后仍在冷却期就立刻收手。
+            #   否则「重试」等于无视站点说的「多久之后再来」——短冷却在
+            #   respect_rate_limit 里已经等完，这里只剩长冷却需要中止。
+            cool = cooldown_remaining(source["source_id"])
+            if cool > _COOLDOWN_INLINE_MAX:
+                return {"url": url, "status": 0, "cooldown": True,
+                        "retry_after": cool,
+                        "cooldown_until": int(time.time()) + cool,
+                        "error": "站点冷却中（Retry-After 剩余 %ds），不重试" % cool}
         started = time.time()
         try:
             resp = requests.get(
@@ -732,6 +746,11 @@ def expand_index(source, entry_url, transport=None, cap=None):
         res = fetch(purl, source) or {}
         status = int(res.get("status") or 0)
         html = res.get("html") or ""
+        if res.get("cooldown"):
+            # ★ 冷却期入口硬闸拒发：这不是失败，是「站点要求我们先别来」。
+            #   立即停手并上报 cooldown，由主循环暂停任务（不触发 24h 熔断）。
+            out.update(blocked="cooldown", reason="cooldown")
+            break
         if res.get("throttled") or status in (403, 429):
             # 索引页就吃到 403/429，继续抓只会把站点惹毛：立即上报，交给熔断
             out.update(blocked="http_%d" % status, reason="throttled")
@@ -928,6 +947,7 @@ def _ingest_one(source, task_id, url, sample_by_url, inc, transport=None):
     url_clean = desensitize.redact_text(url)["text"]
     out = {"url": url, "status": 0, "parsed": False, "unchanged": False,
            "failed": False, "throttled": False, "skip": False, "page_miss": False,
+           "cooldown": False, "retry_after": 0,
            "reason": "", "html": ""}
 
     payload = {}
@@ -955,6 +975,12 @@ def _ingest_one(source, task_id, url, sample_by_url, inc, transport=None):
         result = fetch(url, source)
         status = int(result.get("status") or 0)
         out["status"] = status
+        # ★ 冷却中：我们主动没发请求。不写失败记录（那不是这条 URL 的错），
+        #   只上报 cooldown，由主循环暂停任务并保留游标，冷却过后原地续采。
+        if result.get("cooldown"):
+            out.update(cooldown=True, reason=result.get("error") or "cooldown",
+                       retry_after=int(result.get("retry_after") or 0))
+            return out
         if result.get("throttled"):
             reason = "http_4xx_%d" % status
             _record_failure(source, task_id, url_clean, url_hash, reason)
@@ -1188,6 +1214,7 @@ def run_collection(source_code, urls=None, sample_file=None, operator="system",
     fetched = parsed = failed = unchanged = page_miss = skipped_existing = 0
     reparsed = 0
     index_pages = index_items = index_blocked = index_failed = 0
+    cooldown_hits = 0
     paused_reason = ""
     idx = start_index
     seen = {_url_hash(u) for u in plan}
@@ -1226,6 +1253,12 @@ def run_collection(source_code, urls=None, sample_file=None, operator="system",
                 exp = expand_index(source, url, transport=transport,
                                    cap=max(1, room))
                 index_pages += exp["pages"]
+                if exp.get("reason") == "cooldown":
+                    # 索引页命中冷却：与详情页同口径 —— 暂停保留游标，不记失败/不熔断
+                    cooldown_hits += 1
+                    paused_reason = ("站点要求冷却（索引页 Retry-After 未到期），"
+                                     "暂停任务并保留游标，冷却结束后可原地续采")
+                    break
                 if exp.get("reason") == "throttled" \
                         and record_throttle(source["source_id"]):
                     paused_reason = ("索引页连续 403/429 触发熔断，"
@@ -1269,6 +1302,15 @@ def run_collection(source_code, urls=None, sample_file=None, operator="system",
                 _save_cursor(task_id, plan, idx, fetched, url, cursor_extra)
                 continue
 
+            if res.get("cooldown"):
+                # ★ 站点 Retry-After 冷却：我们主动不发，**不算失败、不写 crawl_item、
+                #   不进 record_throttle**。只暂停任务并把游标停在本 URL 上，
+                #   冷却结束后续采从这里原地继续（同一 URL 不重复计入配额）。
+                cooldown_hits += 1
+                paused_reason = ("站点要求冷却（Retry-After 剩余 %ss），"
+                                 "暂停任务并保留游标，冷却结束后可原地续采"
+                                 % int(res.get("retry_after") or 0))
+                break
             if res.get("throttled"):
                 failed += 1
                 if record_throttle(source["source_id"]):
@@ -1363,6 +1405,7 @@ def run_collection(source_code, urls=None, sample_file=None, operator="system",
         "fetched": fetched, "parsed": parsed, "failed": failed,
         "unchanged": unchanged, "page_miss": page_miss, "pages": fetched,
         "skipped_existing": skipped_existing, "reparsed": reparsed,
+        "cooldown": cooldown_hits,
         "list_mode": lcfg["kind"],
         "index_pages": index_pages, "index_items": index_items,
         "index_blocked": index_blocked, "index_failed": index_failed,

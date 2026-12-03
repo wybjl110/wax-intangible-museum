@@ -47,7 +47,9 @@ class CollectorAPI:
     """采集门面。默认无状态，可安全地在多处复用（内部限速状态在 collector 里按源站维护）。"""
 
     def __init__(self, transport=None):
-        # transport 签名：(url, source) -> {status, html, throttled, skip, error, ...}
+        # transport 签名：(url, source) -> {status, html, throttled, cooldown, skip, error, ...}
+        #   throttled = 站点明确拒绝（403/429）且已重试到位；cooldown = Retry-After 冷却期，
+        #   我们主动没发请求（不是失败，调用方应暂停并保留游标，而不是熔断）。
         self._transport = transport
 
     # ---------------- 只读：源站与配额 ----------------
