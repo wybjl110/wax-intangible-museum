@@ -102,7 +102,11 @@ python server.py                       # 监听 0.0.0.0，局域网可访问
 字典读写由 `_CACHE_LOCK` 显式串行化（**只锁字典操作、不锁建几何**，否则高并发会被
 串行化）；12 线程 × 3 轮并发写已压测验证。
 
-### 部署前压测
+### 部署前压测（本地自检工具，不随仓库分发）
+
+> ℹ️ 本节涉及的 `auxiliary/scripts/*.py` 与 `governance/checks/*.py` 均为**开发过程脚本，只保留在作者本机**，
+> 已从 GitHub 仓库及其全部历史中剔除。仓库中**不存在**这些文件；以下命令仅供本机复现，收到仓库后勿直接照跑。
+> 站点本身的运行与自检入口（`board_engine.py`、`server.py` 等）不受影响，均随仓库提供。
 
 **第一关（最重要）：真实纹样素材验证**
 
@@ -189,7 +193,7 @@ python auxiliary/scripts/verify_gene_bank.py  # 建库阶段数据模型 + 治�
 ├── deploy/                    # 部署脚本与 nginx / systemd 配置
 │   └── sync_index.py          # 生成根目录部署版 index.html（路径加前缀）
 │
-├── auxiliary/                 # ★ 辅助代码区：不决定业务、不参与运行，删掉系统照常跑
+├── auxiliary/                 # ★【仅本地】辅助代码区，不随仓库分发（见下方说明）
 │   ├── scripts/               # 自检与诊断（原先散在根目录 scripts/）
 │   │   ├── verify_real.py     #   真实素材全链路验证（64 张真实图）★ 第一关
 │   │   ├── verify_deploy.py   #   部署完整性（命名/密钥/引用/路由/注入）
@@ -232,10 +236,8 @@ python auxiliary/scripts/verify_gene_bank.py  # 建库阶段数据模型 + 治�
 ├── doll_style/                # Q 版玩偶（doll）参数层，由 board_engine 按路径加载（原「第二模型」）
 ├── static/                    # 运行时目录（上传临时/预览/svg/glb），内容不入库
 ├── logs/                      # 运行日志（不入库）
-├── docs/                      # 交付文档与计划书（不参与部署）
-│   ├── 使用说明.md            #   接收方先读这一页
-│   ├── UPLOAD_CHECKLIST.md    #   上线前勾选清单
-│   └── plan/                  #   项目计划书终稿 + 结构单元标准（中间稿已清）
+├── docs/                      # 交付文档（不参与部署；设计/计划类文档仅本地保留）
+│   └── 使用说明.md            #   接收方先读这一页
 │
 ├── srxz.db                    # SQLite：用户 / 管理员 / 角色权限 / 审计（运行时生成）
 └── db/srxz_search.db          # SQLite：纹样库 + 采集治理三区（★ 唯一真源，勿手改）
@@ -244,7 +246,8 @@ python auxiliary/scripts/verify_gene_bank.py  # 建库阶段数据模型 + 治�
 > **命名规范**：所有目录与文件名统一使用 ASCII（英文/拼音/数字/连字符），
 > 确保在 Windows / macOS / Linux 及 GitHub 上均不会乱码或链接失效。
 > 唯一的例外是交付文档（`docs/使用说明.md`、`deploy/部署说明.md`）与 PPT 备份，
-> 它们不参与部署，已在 `auxiliary/scripts/verify_deploy.py` 的 `NON_RUNTIME_CN` 清单中显式豁免。
+> 它们不参与部署。（原先由 `auxiliary/scripts/verify_deploy.py` 的 `NON_RUNTIME_CN` 清单豁免，
+> 该脚本现为本地工具，不随仓库分发。）
 >
 > ⚠️ **另有一条硬约束：不得使用 Windows 保留设备名**——`aux`、`con`、`prn`、`nul`、
 > `com1`~`com9`、`lpt1`~`lpt9`（含带扩展名的 `aux.py` 之类）。这不是风格问题：
@@ -254,9 +257,8 @@ python auxiliary/scripts/verify_gene_bank.py  # 建库阶段数据模型 + 治�
 > 返回 `True`），只有 MSYS 的 `ls` 看得见。本目录原名 `aux/` 已因此改为
 > **`auxiliary/`**，不要再改回去。
 >
-> **`auxiliary/` 的判定标准**（避免以后又搬乱）：不在任何运行时链路上、不被产品代码 import、
-> 删掉后系统照常启动。与之相对，`governance/checks/` **不是** aux——它守的是模块契约，
-> 改后端必须同步改断言，所以跟模块放一起。
+> **`auxiliary/` 与 `governance/checks/` 现均为本地专属目录，不随仓库分发**——前者是开发辅助脚本，
+> 后者守模块契约（改后端需同步改断言）。两者都不参与站点运行，本地保留供开发复现使用。
 
 ### HTML ↔ 后端对应关系（查关联先看这张表）
 

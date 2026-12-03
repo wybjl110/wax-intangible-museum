@@ -148,3 +148,4 @@ docs/collector-design/
 docs/plan/
 # 本地嵌套工作副本（内含独立 .git / 工具状态，绝不可入库）
 wybjl/
+.purge-list.txt
