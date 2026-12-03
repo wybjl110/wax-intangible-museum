@@ -1210,7 +1210,9 @@ window.checkRobots=async function(code){
 };
 // ===== 改版感知 =====
 const ALERT_LABEL={selector_dead:'选择器失效',adaptive_only:'选择器全部失效',
-  field_missing:'关键字段缺失',parse_rate_low:'解析成功率低',
+  field_missing:'字段有值没抽到',field_absent:'源站无此字段',
+  field_inferable:'仅名称可推断',field_unknown:'缺快照待核对',
+  parse_rate_low:'解析成功率低',
   dynamic_shell:'动态壳页',quality_drop:'质量下滑',no_sample:'暂无样本'};
 function alertHtml(a){
   const lv=a.level==='critical'?'rejected':(a.level==='warn'?'pending':'ok');
