@@ -219,9 +219,13 @@ def selftest():
     r = c.get("/ready")
     d = r.get_json() or {}
     ck("ready 200", r.status_code == 200)
-    ck("ready 三项依赖都检查了",
-       {"patternDb", "imageVectors", "writable"} <= set((d.get("checks") or {}).keys()),
+    ck("ready 依赖项都检查了（库/向量/可写/限速状态共享）",
+       {"patternDb", "imageVectors", "writable",
+        "stateBackend"} <= set((d.get("checks") or {}).keys()),
        str(sorted((d.get("checks") or {}).keys())))
+    _sb = (d.get("checks") or {}).get("stateBackend") or {}
+    ck("ready 报出限速状态后端是否跨进程共享（多 worker 静默违约要能看见）",
+       "shared" in _sb and "backend" in _sb, _sb)
     ck("ready 的 patternDb 条数与正式区一致",
        (d.get("checks") or {}).get("patternDb", {}).get("patterns") == 2889,
        (d.get("checks") or {}).get("patternDb"))

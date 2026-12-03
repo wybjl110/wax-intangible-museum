@@ -40,9 +40,35 @@ def __getattr__(name):
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
+def _check_state_sharing():
+    """启动时确认「限速状态是否跨进程共享」。
+
+    ★ 为什么要在启动阶段管这件事：多 worker + 内存后端时，采集器不会报错，
+      只是把「同一站点串行」悄悄变成「N 个进程各自限速」——站点收到的请求
+      成倍增加，我们在后台看不出任何异常。这类沉默违约必须在启动时就暴露。
+    ★ 三种处置：后端共享 → 静默通过；声明了多 worker 但没共享 → 告警；
+      GOV_REQUIRE_SHARED_STATE=1（跨机器部署的强约束）→ 直接启动失败。
+    """
+    from .collector import state
+    info = state.describe()
+    if info.get("shared"):
+        return True
+    workers = int(info.get("workers") or 1)
+    require = os.getenv("GOV_REQUIRE_SHARED_STATE", "0").strip() == "1"
+    msg = ("%s；当前后端=%s、GOV_WORKERS=%d。请配 GOV_REDIS_URL（跨机器）"
+           "或 GOV_STATE_BACKEND=file（同机多进程）"
+           % (info.get("warning") or "状态后端不共享", info.get("backend"), workers))
+    if require:
+        raise RuntimeError("共享状态校验失败：" + msg)
+    if workers > 1:
+        print("[gov][state][warn] " + msg)
+    return False
+
+
 def register(app):
     """注册治理流水线：校验配置 → 建三区表 → 挂路由。"""
     config.validate()
+    _check_state_sharing()
     repo.init_schema()
     from .routes import register as register_routes
     register_routes(app)

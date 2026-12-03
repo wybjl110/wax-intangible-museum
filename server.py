@@ -1057,6 +1057,28 @@ def _ready():
         ok = False
         checks["writable"] = {"ok": False, "error": str(err)[:160]}
 
+    # 4) 限速状态是否跨进程共享 —— 多 worker + 内存后端时不会报错，
+    #    只会把「单站串行」变成「N 个进程各自限速」，属沉默违约，必须能看见。
+    try:
+        from governance.collector import state as _gstate
+        _sinfo = _gstate.describe()
+        _sworkers = int(_sinfo.get("workers") or 1)
+        _sshared = bool(_sinfo.get("shared"))
+        # ok 的口径是「当前部署方式下这条检查过没过」：
+        # 单进程用内存后端是正常配置（不是故障），多进程还不共享才是问题。
+        checks["stateBackend"] = {
+            "ok": _sshared or _sworkers <= 1,
+            "backend": _sinfo.get("backend"),
+            "shared": _sshared,
+            "workers": _sworkers,
+        }
+        if _sinfo.get("warning"):
+            checks["stateBackend"]["warning"] = _sinfo["warning"]
+        if _sworkers > 1 and not _sshared:
+            degraded.append("stateBackend")     # 限速不跨进程，站点会被加倍打扰
+    except Exception as err:                    # noqa: BLE001
+        checks["stateBackend"] = {"ok": False, "error": str(err)[:160]}
+
     return jsonify({
         "code": 200 if ok else 503,
         "status": "ready" if ok else "not_ready",
