@@ -50,6 +50,91 @@ def _slot_key(sid):
     return "gov:collector:slot:%d" % int(sid)
 
 
+def _cooldown_key(sid):
+    """站点「冷却截止时间」戳（epoch 秒），来自服务器 Retry-After。"""
+    return "gov:collector:cooldown:%d" % int(sid)
+
+
+# ★ Retry-After 上限：即使站点要求等更久，也只记到这个上限，
+#   由下一轮/熔断机制接手。不无限记录导致状态永不过期。
+_RETRY_AFTER_CAP = 3600
+# ★ 单次阻塞等待上限：冷却期超过它就**不在限速里干等**，改由 fetch_html
+#   入口硬闸直接拒发请求（上报 throttled，交给任务暂停/熔断）。
+#   为什么不硬睡：Retry-After 可能是 3600s，同步 sleep 会把采集线程挂死一小时，
+#   还会被 watchdog 误判为失去响应。合规要求的是「不发请求」，不是「必须阻塞线程」。
+_COOLDOWN_INLINE_MAX = 60
+
+
+def parse_retry_after(value, now=None):
+    """解析 Retry-After 头，返回「还需等待的秒数」。
+
+    支持 RFC 9110 的两种合法形式：
+      · 秒数（delta-seconds）：`Retry-After: 120`
+      · HTTP-date（GMT 日期）：`Retry-After: Wed, 21 Oct 2026 07:28:00 GMT`
+    非法/缺失/已过期 → 0（表示「无额外约束」，按常规限速走）。
+    ★ 绝不因解析失败就放行更快：解析不出来只是不加额外等待，常规 interval 仍生效。
+    """
+    if value is None:
+        return 0
+    raw = str(value).strip()
+    if not raw:
+        return 0
+    # 纯数字：delta-seconds（允许前面有 + 号）
+    if re.fullmatch(r"[+]?\d+(?:\.\d+)?", raw):
+        try:
+            return max(0, int(float(raw)))
+        except (TypeError, ValueError):
+            return 0
+    # HTTP-date：RFC 1123（最常见）/ RFC 850 / asctime
+    from email.utils import parsedate_to_datetime
+    from datetime import timezone
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt is None:
+            return 0
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        base = now or datetime.now(timezone.utc)
+        return max(0, int((dt - base).total_seconds()))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def note_retry_after(source_id, seconds):
+    """把 Retry-After 记成站点冷却截止时间（取「更晚者」，绝不被更短的覆盖）。
+
+    为什么要取更晚者：连续两次响应里后到的那条可能因缓存/重试而更短，
+    若直接覆盖就会提前解冻，等于绕过了站点明确表达的意愿。
+    返回最终冷却截止的 epoch 秒。
+    """
+    sid = int(source_id)
+    secs = max(0, int(seconds or 0))
+    if secs <= 0:
+        return 0
+    secs = min(secs, _RETRY_AFTER_CAP)
+    until = int(time.time()) + secs
+    try:
+        store = state.backend()
+        prev = int(float(store.get(_cooldown_key(sid)) or 0))
+        if until > prev:
+            store.set(_cooldown_key(sid), str(until), ttl=secs + 60)
+            return until
+        return prev
+    except Exception:      # noqa: BLE001
+        return until
+
+
+def cooldown_remaining(source_id):
+    """站点还需冷却多少秒（0 = 无需额外等待）。读失败一律 0，不阻塞主流程。"""
+    try:
+        until = int(float(state.backend().get(_cooldown_key(int(source_id))) or 0))
+    except (TypeError, ValueError):
+        return 0
+    except Exception:      # noqa: BLE001
+        return 0
+    return max(0, until - int(time.time()))
+
+
 def adaptive_factor(source_id):
     """当前退避系数（只读，供调试/看板展示）。失败一律回 1.0，不因状态读取影响抓取。"""
     try:
@@ -313,7 +398,18 @@ def respect_rate_limit(source, status=None, latency=None):
     if hi < lo:
         hi = lo
     gap = max(lo, random.uniform(lo, hi) * factor)
+    # ★ Retry-After 优先：服务器明确说了多久后再来，就必须等到那时候。
+    #   这与「Crawl-delay 只放大不缩小」同一条红线——限速下限永远来自站点意愿，
+    #   自适应系数只负责在站点愿意接受的前提下再保守一点。
+    cool = cooldown_remaining(sid)
+    if cool > gap:
+        gap = float(cool)
     wait = store.acquire_slot(_slot_key(sid), gap)
+    # ★ Retry-After 是「从现在起至少等 N 秒」的绝对意愿，acquire_slot 在槽位为空的
+    #   冷启动场景下返回 0 不会等，这里必须显式补齐。但只在**短冷却**内阻塞，
+    #   长冷却不在这里干等（会挂死线程），由 fetch_html 入口硬闸拒发请求。
+    if 0 < cool <= _COOLDOWN_INLINE_MAX:
+        wait = max(wait, cool)
     if wait > 0:
         time.sleep(wait)
     return gap
@@ -354,6 +450,16 @@ def fetch_html(url, source):
         # L5 商业工坊：只记录 URL，不下载原图/正文（版权最不确定、承受力最弱）
         return {"url": url, "status": 200, "html": "", "skip_download": True}
 
+    # ★ 入口硬闸：站点 Retry-After 冷却期未过就**一个请求都不发**。
+    #   这是「服务器说多久后再来」的最终保障 —— 无论调用方从哪条路径进来
+    #   （单源/批量/分页/索引展开/预览），都绕不过这里。
+    #   返回 throttled 而不抛错，让上层复用既有的暂停/熔断处置。
+    cool = cooldown_remaining(source["source_id"])
+    if cool > 0:
+        return {"url": url, "status": 429, "throttled": True,
+                "retry_after": cool, "cooldown_until": int(time.time()) + cool,
+                "error": "站点冷却中（Retry-After 剩余 %ds），本轮不请求" % cool}
+
     attempts = max(1, config.MAX_RETRIES + 1)
     last_status = None
     for attempt in range(attempts):
@@ -387,9 +493,20 @@ def fetch_html(url, source):
             return {"url": url, "status": status, "skip": True,
                     "reason": "付费墙/登录墙，标记 skip", "latency": latency}
         if status in (403, 429):
+            # ★ 429（以及 503）常带 Retry-After，那是服务器明确的「多久后再来」。
+            #   记成站点冷却期，下一轮 respect_rate_limit 会等到点才放行；
+            #   403 一般不带，带了也照记（站点意愿优先于我们的固定间隔）。
+            ra = parse_retry_after(resp.headers.get("Retry-After"))
+            until = note_retry_after(source["source_id"], ra) if ra else 0
             return {"url": url, "status": status, "throttled": True,
+                    "retry_after": ra, "cooldown_until": until,
                     "latency": latency}
         if 500 <= status < 600 and attempt + 1 < attempts:
+            # 503 常带 Retry-After；先记下冷却期，再按既有策略重试
+            # （重试前 respect_rate_limit 会因此等到点，不会被立刻撞回去）。
+            ra = parse_retry_after(resp.headers.get("Retry-After"))
+            if ra:
+                note_retry_after(source["source_id"], ra)
             last_status = status
             continue
         if status >= 400:
