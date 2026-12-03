@@ -136,3 +136,15 @@ db/backups/
 
 # ========== 来源不明的本机扫描配置（无任何代码引用）==========
 .security/
+
+# ========== 本地工作产物（只留本机，不上传 GitHub）==========
+# 自检/诊断/一次性辅助脚本——开发过程用，不属于站点运行代码。
+# 已从 main 全部历史剔除；此处确保以后 git add -A 不会误传。
+auxiliary/
+governance/checks/
+# 过程文档（设计/计划/清单），交付文档 docs/使用说明.md 仍保留入库。
+docs/UPLOAD_CHECKLIST.md
+docs/collector-design/
+docs/plan/
+# 本地嵌套工作副本（内含独立 .git / 工具状态，绝不可入库）
+wybjl/
