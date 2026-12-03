@@ -84,6 +84,16 @@ AI_LOW = _float("GOV_AI_LOW", 70.0)                          # <70 高优先人�
 #   拿它决定「免人工」是不成立的。当前无视觉编码器时覆盖度上限 0.70
 #   （A2 0.20 + A3 0.15 + A4 0.20 + A5 0.15），装上 A1 后可达 1.00。
 AI_MIN_COVERAGE = _float("GOV_AI_MIN_COVERAGE", 0.60)
+# ★ A1（图文一致性）运行模式，三档：
+#   off    —— 不计算，engine=unavailable（旧行为）
+#   shadow —— **计算并记录真实分数，但不计入总分**（默认）。用于先用真实数据
+#             观察它对通过率的影响，再决定是否给权重；影子期 coverage 不含 A1，
+#             所以决策口径与接入前完全一致，不会悄悄改变线上判定。
+#   active —— 计算并计入总分（此时 A1 权重 0.30 生效，coverage 上限升到 1.00）
+# 为什么默认 shadow 而不是直接 active：A1 分离度 0.830 只证明「排序有效」，
+# 绝对阈值区分度有限（阈值 0.44 时错配仍误放行 25%）。直接给 0.30 权重会把
+# 大量正常记录的分数往下拉，必须先用真实数据量化影响。
+AI_A1_MODE = (_env("GOV_A1_MODE") or "shadow").strip().lower()
 # 决策矩阵权重（A1..A5），合计应为 1.0
 AI_WEIGHTS = {
     "A1": _float("GOV_W_A1", 0.30),
@@ -116,6 +126,8 @@ def validate():
     wsum = round(sum(AI_WEIGHTS.values()), 6)
     if abs(wsum - 1.0) > 0.001:
         errs.append("AI 评分权重 A1..A5 合计必须为 1.0，当前为 %s" % wsum)
+    if AI_A1_MODE not in ("off", "shadow", "active"):
+        errs.append("GOV_A1_MODE 必须是 off/shadow/active 之一，当前为 %r" % AI_A1_MODE)
     if not (0.0 < AI_MIN_COVERAGE <= 1.0):
         errs.append("GOV_AI_MIN_COVERAGE 必须在 (0,1]，当前为 %s" % AI_MIN_COVERAGE)
     if AI_LOW >= AI_AUTO_PASS:

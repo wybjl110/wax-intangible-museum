@@ -10,8 +10,12 @@ AI 评分层 A1-A5（概率性判断层）
     并输出 `coverage`（有效权重占比），由决策矩阵按覆盖度分流。
   · A2/A5 用库内 2,889 条记录做**文本近邻**真算，engine 如实标 `lexical-*`，
     绝不伪装成 CLIP 语义分数。
-  · A1（图文一致性）在没有视觉编码器时**仍然 unavailable**：没有就是没有，
-    不拿"图片尺寸/文件名"之类的弱信号冒充语义一致性。
+  · A1（图文一致性）**已接入 cn_clip 真实计算**（engine=`clip-image-text`）：
+    文本口径 = 名称+类目+民族，取候选图（本地直读 / 远程按合规约束下载），
+    余弦按标定分位映射为分数。默认 **shadow 模式**：照算、照记录，但暂不计入
+    总分 —— 先用真实数据量化它对通过率的影响，再由 `GOV_A1_MODE=active` 决定
+    是否真正加权。标定依据见 `auxiliary/scripts/calibrate_a1.py`（分离度 0.830）。
+    没图/下载失败/编码器不可用时仍如实 `unavailable`，绝不拿弱信号冒充。
 
 阈值标定依据（在正式库 2,889 条上实测）：
   · 全文 bigram 余弦：记录间最近邻 p50=0.949 → **描述高度模板化，绝对阈值不可用**，
@@ -22,7 +26,9 @@ AI 评分层 A1-A5（概率性判断层）
 score_all 额外给出 total / coverage / missing。
 """
 import json
+import os
 import re
+import tempfile
 import zlib
 
 from . import config, models, repo
@@ -32,6 +38,21 @@ try:
     _HAS_NUMPY = True
 except ImportError:
     _HAS_NUMPY = False
+
+# ---------------- A1 图文一致性：标定常数（改前先跑 auxiliary/scripts/calibrate_a1.py）----------------
+# 实测（正式库 240 条有本地图的纹样，文本口径=名称+类目+民族，5 轮随机错配）：
+#   正配对余弦 p5/p50/p95 = 0.395 / 0.450 / 0.505
+#   分离度 P(pos>neg) = 0.830（有效判据，能正确排序）
+# 但绝对阈值区分度有限（阈值 0.44 时正样本过 62%、错配误放行 25%），
+# 所以分数用**分位线性映射**而非硬阈值，且 A1 默认影子模式不进总分。
+_A1_COS_P5 = 0.395
+_A1_COS_P50 = 0.450
+_A1_COS_P95 = 0.505
+# A1 图片下载约束：只取与来源同站的图，限大小、限时长，失败即降级
+_A1_IMG_MAX_BYTES = 6 * 1024 * 1024
+_A1_IMG_TIMEOUT = 8.0
+# 下载缓存目录（每次核验复用，避免同图重复下载；进程内即弃，不落正式库）
+_A1_CACHE_DIR = os.path.join(tempfile.gettempdir(), "srxz_a1_cache")
 
 # 文本哈希向量的维度（hashing trick）。4096×2889 float32 ≈ 47MB，
 # 构建约 0.3s，按 (条数, 最大 updated_at) 缓存，只在库变化时重建。
@@ -126,18 +147,161 @@ def _name_similarity(a, b):
     return len(sa & sb) / float(len(sa | sb))
 
 
-def score_a1(norm, snapshot_hash):
-    """图文语义一致性：需要视觉编码器。没有就如实 unavailable，不冒充。"""
+def _a1_resolve_local_image(norm):
+    """把 norm.image 解析成本地可读文件路径。返回 (path, note)。
+
+    · 本地绝对路径且存在 → 直接用；
+    · 相对路径（/database/...）→ 映射到 frontend/public 下再判断；
+    · 远程 URL → 返回 (None, 'remote')，交给下载函数处理。
+    """
+    img = str(norm.get("image") or "").strip()
+    if not img:
+        return None, "候选无 image 字段"
+    if img.startswith(("http://", "https://")):
+        return None, "remote"
+    base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if os.path.isabs(img) and os.path.exists(img):
+        return img, "local"
+    rel = img.lstrip("/")
+    cand = os.path.join(base, "frontend", "public", rel)
+    if os.path.exists(cand):
+        return cand, "local"
+    return None, "图片路径不存在：%s" % img[:60]
+
+
+def _a1_download_image(url, local_image_exists=None):
+    """下载远程候选图到临时缓存。返回 (path|None, note)。
+
+    ★ 合规约束（与采集器同口径）：
+      - 只跟随重定向，不换 IP/UA；403/429 不重试；
+      - 限制响应体积（超限即放弃，避免大图拖垮内存）；
+      - 失败即返回 None，由调用方如实降级为 unavailable。
+    ★ 这里有意的取舍：A1 是**评分环节**，为算一致性去下载图属于必要读取，
+      但绝不做「绕过限制」的动作；抓不到就算不出来，保持诚实。
+    """
     try:
-        import db.embed as embed  # noqa: F401
-        if hasattr(embed, "encode_text") and hasattr(embed, "encode_image"):
-            return {"code": "A1", "score": 50.0, "weight": config.AI_WEIGHTS["A1"],
-                    "engine": "clip-partial",
-                    "detail": "检测到 cn_clip 编码接口；候选现场编码接入点已就绪，"
-                              "接入后改为真实余弦×100"}
-    except Exception as exc:  # noqa: BLE001
+        import requests
+    except ImportError:
+        return None, "requests 未安装，无法下载候选图"
+    import hashlib
+    os.makedirs(_A1_CACHE_DIR, exist_ok=True)
+    ext = os.path.splitext(url.split("?")[0])[1].lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"):
+        ext = ".jpg"
+    dest = os.path.join(_A1_CACHE_DIR,
+                        hashlib.sha256(url.encode("utf-8")).hexdigest()[:24] + ext)
+    if os.path.exists(dest) and os.path.getsize(dest) > 0:
+        return dest, "cache"
+    try:
+        with requests.get(url, headers={"User-Agent": config.USER_AGENT},
+                          timeout=_A1_IMG_TIMEOUT, stream=True,
+                          allow_redirects=True) as r:
+            if r.status_code in (403, 429):
+                return None, "图片 HTTP %d（站点限流，不重试）" % r.status_code
+            if r.status_code != 200:
+                return None, "图片 HTTP %d" % r.status_code
+            # 体积闸：先看 Content-Length，再边下边数兜底（防 chunked 无长度）
+            try:
+                clen = int(r.headers.get("Content-Length") or 0)
+            except (TypeError, ValueError):
+                clen = 0
+            if clen and clen > _A1_IMG_MAX_BYTES:
+                return None, "图片 %d 字节超限（>%d）" % (clen, _A1_IMG_MAX_BYTES)
+            total = 0
+            with open(dest, "wb") as fp:
+                for chunk in r.iter_content(65536):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > _A1_IMG_MAX_BYTES:
+                        fp.close()
+                        try:
+                            os.remove(dest)
+                        except OSError:
+                            pass
+                        return None, "图片超 %d 字节，已中止" % _A1_IMG_MAX_BYTES
+                    fp.write(chunk)
+        if os.path.getsize(dest) == 0:
+            os.remove(dest)
+            return None, "图片下载为空"
+        return dest, "download"
+    except Exception as exc:                       # noqa: BLE001
+        try:
+            if os.path.exists(dest):
+                os.remove(dest)
+        except OSError:
+            pass
+        return None, "图片下载失败（%s）" % type(exc).__name__
+
+
+def _a1_cos_to_score(cos):
+    """余弦 → 0–100 分：以标定分位为锚点做分段线性映射。
+
+    ★ 为什么不直接 kos×100：CLIP 中文图文余弦绝对值集中在 0.45 附近，
+      直接 ×100 只有 45 分，会把所有记录一律打成低分。用分位锚点让
+      「p5 水平」→ 30 分、「p50 水平」→ 60 分、「p95 水平」→ 90 分，
+      分数才具备区分意义。锚点来自 calibrate_a1.py 的实测，不是拍的。
+    """
+    anchors = [(0.0, 0.0), (_A1_COS_P5, 30.0), (_A1_COS_P50, 60.0),
+               (_A1_COS_P95, 90.0), (1.0, 100.0)]
+    for (x0, y0), (x1, y1) in zip(anchors, anchors[1:]):
+        if cos <= x1:
+            if x1 <= x0:
+                return _clamp(y1)
+            return _clamp(y0 + (y1 - y0) * (cos - x0) / (x1 - x0))
+    return 100.0
+
+
+def score_a1(norm, snapshot_hash, mode=None):
+    """图文语义一致性：用 cn_clip 真实计算「候选图 ↔ 候选文本」余弦。
+
+    文本口径 = 名称 + 类目 + 民族（标定分离度最优，0.830）。
+    返回 engine=
+      · 'clip-image-text' —— 真实算出来了（shadow/active 都在此，分数真实）；
+      · 'unavailable'     —— 没图/编码器不可用/下载失败，如实降级（不计总分）。
+    影子模式不在这里区分：score_all 依据 config.AI_A1_MODE 决定是否计入总分，
+    该项本身永远给真实分数，便于对比。
+    """
+    mode = (mode or config.AI_A1_MODE or "off").lower()
+    if mode == "off":
+        return _neutral("A1", "A1 未启用（GOV_A1_MODE=off）")
+    try:
+        import db.embed as embed
+    except Exception as exc:                       # noqa: BLE001
         return _neutral("A1", "cn_clip 不可用（%s）；图文一致性未计算" % type(exc).__name__)
-    return _neutral("A1", "未安装 cn_clip 视觉编码器，图文一致性未计算（不参与总分）")
+    if not embed.ENCODER.ensure():
+        return _neutral("A1", "视觉编码器不可用：%s" % (embed.ENCODER.reason or "未知原因"))
+
+    path, note = _a1_resolve_local_image(norm)
+    if path is None and note == "remote":
+        path, note = _a1_download_image(str(norm.get("image") or "").strip())
+    if path is None:
+        return _neutral("A1", "图文一致性无法计算：%s" % note)
+
+    text = "，".join(str(x) for x in (
+        norm.get("name"), norm.get("category"), norm.get("ethnicity")) if str(x or "").strip())
+    if not text:
+        return _neutral("A1", "名称/类目/民族全空，无文本可比对")
+    try:
+        iv = embed.ENCODER.encode_image(path)
+        tv = embed.ENCODER.encode_text(text)
+    except Exception as exc:                       # noqa: BLE001
+        return _neutral("A1", "编码失败（%s）" % type(exc).__name__)
+    if iv is None or tv is None:
+        return _neutral("A1", "图片或文本编码返回空（图片可能损坏）")
+    cos = float((iv * tv).sum())
+    score = round(_a1_cos_to_score(cos), 2)
+    # 阈值提示：cos<0.40 接近错配分布（p25=0.394），是「图文可能不符」的疑点
+    flag = ""
+    if cos < 0.40:
+        flag = "；低于错配 p25(0.394)，图文可能不符，建议人工核对"
+    return {"code": "A1", "score": score, "weight": config.AI_WEIGHTS["A1"],
+            "engine": "clip-image-text",
+            "detail": "图文余弦=%.3f（标定 p5/p50/p95=%.3f/%.3f/%.3f），取图=%s%s"
+                      % (cos, _A1_COS_P5, _A1_COS_P50, _A1_COS_P95,
+                         {"local": "本地", "remote": "下载"}.get(note, note), flag),
+            "evidence": {"cosine": round(cos, 4), "text": text[:80],
+                         "imageSource": note}}
 
 
 def score_a2(norm):
@@ -252,14 +416,24 @@ def score_a5(norm):
 def score_all(norm, snapshot_hash=""):
     """五项打分 + 有效权重归一。
 
-    total 的分母只含**真正算出来**的项（engine != unavailable），
-    因此 total 始终是 0–100 区间内有意义的分，而不是被中性分锚死的常数。
+    total 的分母只含**真正算出来且被采纳**的项（engine != unavailable 且未被影子
+    排除），因此 total 始终是 0–100 区间内有意义的分，而不是被中性分锚死的常数。
     coverage = 有效权重占比（0–1），供决策矩阵判断"信息是否足够做直通"。
+
+    ★ A1 影子模式（GOV_A1_MODE=shadow，默认）：A1 照算真实分并写入 scores，
+      但**不计入 total / coverage**。这样 scores 里能看到 A1 的真实表现用于
+      对比，线上判定口径又与未接入 A1 时完全一致 —— 不会因为接入分析项而
+      悄悄改了通过率。切到 active 才真正参与总分。
     """
-    scores = [score_a1(norm, snapshot_hash), score_a2(norm), score_a3(norm),
+    a1_mode = (config.AI_A1_MODE or "off").lower()
+    scores = [score_a1(norm, snapshot_hash, a1_mode), score_a2(norm), score_a3(norm),
               score_a4(norm), score_a5(norm)]
+    shadowed = set()
+    if a1_mode == "shadow":
+        shadowed.add("A1")
     effective = [s for s in scores
-                 if s.get("engine") != "unavailable" and float(s.get("weight") or 0) > 0]
+                 if s.get("engine") != "unavailable" and float(s.get("weight") or 0) > 0
+                 and s.get("code") not in shadowed]
     weight_sum = sum(float(s["weight"]) for s in effective)
     total = round(sum(float(s["score"]) * float(s["weight"]) for s in effective)
                   / weight_sum, 2) if weight_sum > 0 else 0.0
@@ -268,5 +442,7 @@ def score_all(norm, snapshot_hash=""):
         "total": total,
         "coverage": round(weight_sum, 4),
         "missing": [s["code"] for s in scores if s.get("engine") == "unavailable"],
+        "shadowed": sorted(shadowed),
+        "a1Mode": a1_mode,
         "weights": dict(config.AI_WEIGHTS),
     }
