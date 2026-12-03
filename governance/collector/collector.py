@@ -443,6 +443,10 @@ def fetch_html(url, source):
 
     ★ 只对超时/5xx 做有限重试，不重试 403/429（那是站点明确限流信号）。
     ★ 重试仍走同一真实 UA 与自适应限速，不换 IP、不换 UA。
+    ★ **首次请求的间隔不由本函数负责**：调用方必须先 `respect_rate_limit`
+      （`_ingest_one` / `expand_pages` / `expand_index` 均已内置，CollectorAPI 预览亦显式调用）。
+      为什么不在这里补一次：`acquire_slot` 每调用一次都会预占下一个槽，补在这里会把
+      间隔叠成两倍（实测 1.0s 变 2.0s）。新增调用路径请照 `_ingest_one` 的顺序来。
     """
     if requests is None:
         raise RuntimeError("未安装 requests，无法 live 抓取")
