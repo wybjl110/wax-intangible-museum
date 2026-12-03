@@ -24,7 +24,7 @@ import time
 from datetime import datetime, timedelta
 from urllib.parse import urlparse, urljoin, urlencode, urlsplit, urlunsplit, parse_qsl
 
-from .. import config, models, repo
+from .. import config, models, repo, oplog
 from . import parser, desensitize, robots, discovery, listfeed, state
 from ..errors import ComplianceError, ValidationError
 
@@ -400,16 +400,14 @@ def respect_rate_limit(source, status=None, latency=None):
     if hi < lo:
         hi = lo
     gap = max(lo, random.uniform(lo, hi) * factor)
-    # ★ Retry-After 优先：服务器明确说了多久后再来，就必须等到那时候。
-    #   这与「Crawl-delay 只放大不缩小」同一条红线——限速下限永远来自站点意愿，
-    #   自适应系数只负责在站点愿意接受的前提下再保守一点。
-    cool = cooldown_remaining(sid)
-    if cool > gap:
-        gap = float(cool)
+    # ★ Retry-After 与常规间隔是**两套机制，不能合并进同一个时间槽**：
+    #   若把冷却塞进 gap 去 acquire_slot，槽位会被钉在 now+冷却 上，
+    #   冷却被清除/提前结束后下一次请求仍要干等（实测 120s），等于把
+    #   「站点要求」重复计费。这里只按 interval 占槽，冷却单独加在等待上。
     wait = store.acquire_slot(_slot_key(sid), gap)
-    # ★ Retry-After 是「从现在起至少等 N 秒」的绝对意愿，acquire_slot 在槽位为空的
-    #   冷启动场景下返回 0 不会等，这里必须显式补齐。但只在**短冷却**内阻塞，
-    #   长冷却不在这里干等（会挂死线程），由 fetch_html 入口硬闸拒发请求。
+    # ★ Retry-After 是「从现在起至少等 N 秒」的绝对意愿。短冷却在这里平滑等完；
+    #   长冷却不在限速里干等（会挂死线程），由 fetch_html 入口硬闸拒发请求。
+    cool = cooldown_remaining(sid)
     if 0 < cool <= _COOLDOWN_INLINE_MAX:
         wait = max(wait, cool)
     if wait > 0:
@@ -1199,7 +1197,12 @@ def run_collection(source_code, urls=None, sample_file=None, operator="system",
             repo.update_task(resumed_from, {"status": "resumed",
                                             "finished_at": models.now()})
         except Exception as exc:      # noqa: BLE001
-            print("[gov][collect] 标记原任务已续采失败（不影响本轮）：%s" % exc)
+            oplog.event("collect_resume_mark_failed", level="warn",
+                        error=desensitize.redact_text(str(exc))["text"])
+
+    oplog.event("collect_task_start", task_id=task_id, source=source_code,
+                mode=mode, plan_size=len(plan), item_limit=limit_total,
+                incremental=inc["mode"], resumed_from=resumed_from or None)
 
     pcfg = paging_config(source)
     chain_cap = max_pages if max_pages else pcfg["max_pages"]
@@ -1297,7 +1300,8 @@ def run_collection(source_code, urls=None, sample_file=None, operator="system",
                 failed += 1
                 safe_url = desensitize.redact_text(url)["text"]
                 safe_err = desensitize.redact_text(str(exc))["text"]
-                print("[gov][collect] 抓取失败 %s: %s" % (safe_url, safe_err))
+                oplog.event("collect_fetch_failed", level="error",
+                            task_id=task_id, url=safe_url, error=safe_err)
                 idx += 1
                 _save_cursor(task_id, plan, idx, fetched, url, cursor_extra)
                 continue
@@ -1310,11 +1314,16 @@ def run_collection(source_code, urls=None, sample_file=None, operator="system",
                 paused_reason = ("站点要求冷却（Retry-After 剩余 %ss），"
                                  "暂停任务并保留游标，冷却结束后可原地续采"
                                  % int(res.get("retry_after") or 0))
+                oplog.event("collect_cooldown_pause", level="warn",
+                            task_id=task_id, retry_after=int(res.get("retry_after") or 0),
+                            next_index=idx, source=source_code)
                 break
             if res.get("throttled"):
                 failed += 1
                 if record_throttle(source["source_id"]):
                     paused_reason = "连续 403/429 触发熔断，暂停 24 小时（不换 IP/UA 绕过）"
+                    oplog.event("collect_circuit_break", level="error",
+                                task_id=task_id, source=source_code, next_index=idx)
                     break
                 idx += 1
                 _save_cursor(task_id, plan, idx, fetched, url, cursor_extra)
@@ -1367,7 +1376,9 @@ def run_collection(source_code, urls=None, sample_file=None, operator="system",
                     else:
                         blocked = why if not ok_url else rwhy
                         next_stats["blocked"] = next_stats.get("blocked", 0) + 1
-                        print("[gov][collect] 下一页被拦截（%s）：%s" % (blocked, nxt))
+                        oplog.event("collect_next_blocked", level="warn",
+                                    task_id=task_id, why=blocked,
+                                    url=desensitize.redact_text(nxt)["text"])
 
             idx += 1
             _save_cursor(task_id, plan, idx, fetched, url, cursor_extra)
@@ -1378,6 +1389,14 @@ def run_collection(source_code, urls=None, sample_file=None, operator="system",
             "parsed": parsed, "failed": failed, "pages": fetched,
             "finished_at": models.now(),
         })
+        oplog.event("collect_task_end",
+                    level="info" if status != STATUS_PAUSED else "warn",
+                    task_id=task_id, source=source_code, status=status,
+                    fetched=fetched, parsed=parsed, failed=failed,
+                    unchanged=unchanged, skipped=skipped_existing,
+                    cooldown=cooldown_hits, next_index=idx, plan_size=len(plan),
+                    reason=desensitize.redact_text(paused_reason)["text"]
+                    if paused_reason else None)
 
     last_url = plan[min(idx, len(plan)) - 1] if plan else ""
     if not sample_file:
@@ -1393,7 +1412,8 @@ def run_collection(source_code, urls=None, sample_file=None, operator="system",
                                   cursor_json=json.dumps(watermark, ensure_ascii=False),
                                   updated_at=models.now())
         except Exception as exc:      # noqa: BLE001
-            print("[gov][collect] 水位写入失败（不影响采集结果）：%s" % exc)
+            oplog.event("collect_watermark_failed", level="warn",
+                        error=desensitize.redact_text(str(exc))["text"])
 
     time.sleep(0)  # 保持线程调度点；限速等待已在 respect_rate_limit 内完成
     return {
