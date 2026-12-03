@@ -34,6 +34,10 @@ SOFT_FIELDS = ("description", "craft", "meaning", "features", "image")
 
 LEVEL_CRITICAL, LEVEL_WARN, LEVEL_INFO = "critical", "warn", "info"
 
+# 「不是故障，但需要人去做一件事」的告警：声明 __not_applicable__、补快照、人工确认推断。
+# ★ 这些不能因为「结构正常」就在问题视图里消失——那正是运维最需要看到的一条。
+ACTIONABLE_CODES = ("field_absent", "field_inferable", "field_unknown")
+
 _SELECTOR_PREFIX = "selector:"
 
 
@@ -432,9 +436,21 @@ def _suggest(alerts, configured):
 # ============================================================
 # 全站概览
 # ============================================================
+def _alert_rank(alert):
+    """告警排序：故障类在前，其次待办，最后其它提示（供概览只展示前几条时不丢重点）。"""
+    lv = {"critical": 0, "warn": 1}.get(alert.get("level"), 2)
+    act = 0 if alert.get("code") in ACTIONABLE_CODES else 1
+    return (lv, act)
+
+
+def _actionable(alerts):
+    return [a for a in alerts if a.get("code") in ACTIONABLE_CODES]
+
+
 def report_all(window=60, only_problem=False):
     """所有在线源站的健康度；只返回汇总态，不给前端塞几百条明细。"""
-    items, summary = [], {"critical": 0, "warn": 0, "healthy": 0, "noSample": 0}
+    items, summary = [], {"critical": 0, "warn": 0, "healthy": 0,
+                          "noSample": 0, "actionable": 0}
     for s in repo.list_sources():
         if str(s.get("base_url") or "").startswith("local://"):
             continue        # 人工导入类源站没有网页结构，不参与改版判断
@@ -446,9 +462,13 @@ def report_all(window=60, only_problem=False):
             summary["critical"] += 1
         elif any(a["level"] == LEVEL_WARN for a in rep["alerts"]):
             summary["warn"] += 1
+        elif _actionable(rep["alerts"]):
+            # 结构没问题，但有需要人去做的动作（声明字段不适用/补快照/确认推断）
+            summary["actionable"] += 1
         else:
             summary["healthy"] += 1
-        if only_problem and rep["ok"] and not any(
+        act = _actionable(rep["alerts"])
+        if only_problem and rep["ok"] and not act and not any(
                 a["level"] == LEVEL_WARN for a in rep["alerts"]):
             continue
         items.append({
@@ -456,7 +476,8 @@ def report_all(window=60, only_problem=False):
             "enabled": s.get("enabled"),
             "sample": rep["sample"], "parsed": rep["parsed"],
             "failed": rep["failed"], "parseRate": rep["parseRate"],
-            "ok": rep["ok"], "alerts": rep["alerts"][:4],
+            "ok": rep["ok"], "actionable": bool(act),
+            "alerts": sorted(rep["alerts"], key=_alert_rank)[:4],
         })
     return {"window": window, "summary": summary, "sources": items}
 

@@ -1239,13 +1239,14 @@ function renderHealthAll(d){
   const head=`<div class="kv" style="margin-bottom:10px">全站概览（取样 ${d.window} 条/源）：
     <span class="pill rejected">需处理 ${s.critical||0}</span>
     <span class="pill pending">需关注 ${s.warn||0}</span>
+    <span class="pill auto">待办 ${s.actionable||0}</span>
     <span class="pill ok">正常 ${s.healthy||0}</span>
     · 暂无样本 ${s.noSample||0}</div>`;
   const body=list.length?`<table><thead><tr><th>源站</th><th>样本</th><th>成功率</th><th>状态</th><th>告警</th></tr></thead><tbody>`
     +list.map(x=>{
       const al=(x.alerts||[]);
-      const lv=!x.ok?'rejected':(al.some(a=>a.level==='warn')?'pending':'ok');
-      const txt=!x.ok?'需处理':(al.some(a=>a.level==='warn')?'需关注':'正常');
+      const lv=!x.ok?'rejected':(al.some(a=>a.level==='warn')?'pending':(x.actionable?'auto':'ok'));
+      const txt=!x.ok?'需处理':(al.some(a=>a.level==='warn')?'需关注':(x.actionable?'有待办':'正常'));
       return `<tr><td><code>${esc(x.source)}</code><br><span class="kv">${esc(x.name||'')}</span></td>
         <td>${x.sample}</td><td>${x.parseRate}%</td>
         <td><span class="pill ${lv}">${txt}</span></td>
