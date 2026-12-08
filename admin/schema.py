@@ -60,6 +60,20 @@ def get_conn():
     return conn
 
 
+def close_conn():
+    """关闭本线程的管理库连接。
+
+    ★ 自检用完 ADMIN_DB_FILE 的副本后必须调这个：Windows 下进程还占着
+      文件句柄，rmtree 删不掉目录，临时副本会一直堆在 %TEMP% 里。
+    """
+    conn = getattr(_local, "conn", None)
+    if conn is not None:
+        try:
+            conn.close()
+        finally:
+            _local.conn = None
+
+
 def _now():
     return datetime.now().isoformat(timespec="seconds")
 
