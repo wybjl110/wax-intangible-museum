@@ -16,10 +16,25 @@ import sys
 import io
 import time
 import json
+import shutil
+import tempfile
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
+
+# ★ 限流自检必须隔离状态目录，理由有两条，都是真踩过的坑：
+#   ① 可复现性：.env 里 GOV_STATE_BACKEND=file 时，限流计数落在共享
+#      状态目录（默认 %TEMP%/srxz_gov_state）。全量自检里前一套用例刚
+#      打过 `gov:rl:all:127.0.0.1`（cur=4），本套的"前 3 次放行"断言
+#      就会被历史计数带崩 —— 同一份代码时绿时红，自检失去意义。
+#   ② 不干扰线上：那个目录也是正在运行的服务用的。自检往里写计数，
+#      等于临时改动了真实的限流窗口。
+#   所以给本进程一个临时目录，跑完删掉。注意只换目录、不换后端类型：
+#   后端选择（memory/file/redis）由 state_file.py、rate_limit_crossproc.py
+#   专门覆盖，这里要测的是限流算法本身。
+STATE_DIR = tempfile.mkdtemp(prefix="srxz_sectest_")
+os.environ["GOV_STATE_DIR"] = STATE_DIR
 
 from security import ratelimit
 from security import csrf
@@ -370,5 +385,9 @@ def selftest():
 
 
 if __name__ == "__main__":
-    ok, fail = selftest()
+    try:
+        ok, fail = selftest()
+    finally:
+        # 隔离状态目录用完即删，不在 %TEMP% 里留垃圾
+        shutil.rmtree(STATE_DIR, ignore_errors=True)
     raise SystemExit(1 if fail else 0)

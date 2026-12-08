@@ -23,20 +23,30 @@ if exist "SRXZ-standalone.exe" (
 )
 
 rem ---------- locate python ----------
-rem ★ 为什么不能只信 py/python：
-rem   Windows 自带一个 0 字节的「应用商店占位」python.exe
-rem   （%LOCALAPPDATA%\Microsoft\WindowsApps\python.exe）。它有时返回 0、
-rem   有时弹应用商店，`python -c "print(1)"` 可能"成功"却根本跑不了脚本，
-rem   于是 bat 探测过关、后面 import flask 才炸，双击表现为"窗口一闪/没反应"。
-rem   这里改成：先试 py/python，再扫描已知安装路径，并**用 import sys 真跑一次**
-rem   校验（占位程序过不了这一步），确保选到的是真的解释器。
+rem WHY WE CANNOT TRUST py / python BLINDLY:
+rem   Windows ships a 0-byte "Microsoft Store placeholder" python.exe at
+rem   %LOCALAPPDATA%\Microsoft\WindowsApps\python.exe . It sometimes
+rem   returns 0, sometimes opens the Store, and `python -c "print(1)"`
+rem   may "succeed" while being unable to run any script. The bat probe
+rem   then passes, `import flask` fails later, and a double-click looks
+rem   like "window flashes / nothing happens".
+rem   So we probe in order: project .venv -> py launcher -> known install
+rem   paths -> PATH python. Every candidate is validated by actually
+rem   running `import sys`, which the placeholder cannot pass.
 set PY=
 set PYSRC=
 
-rem 1) py launcher（最可靠，若有）
-py -3 -c "import sys" >nul 2>&1 && set "PY=py -3" && set "PYSRC=py launcher"
+rem 0) project-local .venv (preferred: deps preinstalled, pinned to project)
+if exist "%~dp0.venv\Scripts\python.exe" (
+  "%~dp0.venv\Scripts\python.exe" -c "import sys" >nul 2>&1 && set "PY=%~dp0.venv\Scripts\python.exe" && set "PYSRC=project .venv"
+)
 
-rem 2) 已知安装路径（含 WorkBuddy 自带、uv、官方安装包默认目录）
+rem 1) py launcher (second choice, if present)
+if not defined PY (
+  py -3 -c "import sys" >nul 2>&1 && set "PY=py -3" && set "PYSRC=py launcher"
+)
+
+rem 2) known install paths (WorkBuddy bundled, uv, official installer defaults)
 if not defined PY (
   for %%P in (
     "%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
@@ -56,7 +66,7 @@ if not defined PY (
   )
 )
 
-rem 3) PATH 里的 python / python3（最后兜底；占位程序会在 import sys 处被挡下）
+rem 3) PATH python / python3 (last resort; placeholder is rejected by import sys)
 if not defined PY (
   python -c "import sys" >nul 2>&1 && set "PY=python" && set "PYSRC=PATH python"
 )

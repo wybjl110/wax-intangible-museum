@@ -214,6 +214,11 @@ def cleanup_dir(target_dir, max_age_seconds=6 * 3600, max_files=200):
     now = time.time()
     removed = 0
     files = []
+    # ★ max_age_seconds <= 0 表示"一律清除"，不能写成 `now - mtime > 0`：
+    #   刚写盘的文件 mtime 可能因为文件系统时间戳精度（或时钟粒度）
+    #   不早于 now，差值为 0 甚至为负，严格大于就删不掉 —— 于是
+    #   「清空上传目录」偶发失效，自检时红时绿。这里把 0 的语义钉死。
+    purge_all = max_age_seconds <= 0
     for name in os.listdir(target_dir):
         p = os.path.join(target_dir, name)
         if not os.path.isfile(p):
@@ -223,7 +228,7 @@ def cleanup_dir(target_dir, max_age_seconds=6 * 3600, max_files=200):
         except OSError:
             continue
         files.append((mtime, p))
-        if now - mtime > max_age_seconds:
+        if purge_all or (now - mtime > max_age_seconds):
             try:
                 os.remove(p)
                 removed += 1
