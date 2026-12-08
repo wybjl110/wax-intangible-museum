@@ -1,0 +1,31 @@
+# 启动服务所必需的最小依赖集。
+#
+# 为什么要有这个文件：
+#   requirements.txt 里 cn_clip / torch / torchvision / transformers /
+#   modelscope / lmdb / trimesh 都是**真实条目**（不是注释）。它们只给
+#   图像向量检索和刻板建模自检用，缺失时代码里是 try/except 降级，
+#   服务照常启动。但 `pip install -r requirements.txt` 会一并拉取
+#   近 3GB 的 torch，且 Windows 上 lmdb 常缺预编译 wheel 而失败。
+#   所以 start_server.bat 自举/补依赖时只用本文件。
+#
+# 需要以图搜纹样时，再单独安装可选依赖（见 requirements.txt 第 39-41 行
+# 的 CPU 版 torch 安装命令），不要改本文件。
+#
+# 本清单与 requirements.txt 的版本约束保持一致；改版本时两处一起改。
+
+# Web 服务
+Flask==2.3.3
+flask-cors==4.0.0
+waitress>=3.0
+
+# AI 接口客户端（方舟 / DeepSeek）
+openai>=1.30.0
+requests>=2.31.0
+
+# 配置
+python-dotenv>=1.0.1
+
+# 纹样图处理 / 中文文件名转拼音
+numpy>=1.24
+Pillow>=10.0
+pypinyin>=0.55

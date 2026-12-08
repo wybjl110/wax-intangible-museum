@@ -22,6 +22,23 @@ if exist "SRXZ-standalone.exe" (
   goto waitloop
 )
 
+rem ---------- self-heal: rebuild .venv from bundled CPython ----------
+rem Makes the whole project folder portable: if .venv was not copied over,
+rem recreate it from runtime\python (python-build-standalone, no system
+rem Python needed). Must run BEFORE the interpreter probe below so that
+rem the newly created .venv wins as candidate 0.
+if not exist "%~dp0.venv\Scripts\python.exe" (
+  if exist "%~dp0runtime\python\python.exe" (
+    echo [0/4] .venv missing - rebuilding from bundled CPython...
+    "%~dp0runtime\python\python.exe" -m venv "%~dp0.venv"
+    if errorlevel 1 (
+      echo [ERROR] Failed to rebuild .venv from runtime\python.
+      pause
+      exit /b 1
+    )
+  )
+)
+
 rem ---------- locate python ----------
 rem WHY WE CANNOT TRUST py / python BLINDLY:
 rem   Windows ships a 0-byte "Microsoft Store placeholder" python.exe at
@@ -98,17 +115,20 @@ echo [1/4] Python found (%PYSRC%): %PY%
 rem ---------- dependencies ----------
 %PY% -c "import flask, flask_cors, numpy, PIL, requests, dotenv" >nul 2>&1
 if errorlevel 1 (
-  echo [2/4] Installing dependencies, please wait 1-5 minutes...
-  %PY% -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+  echo [2/4] Installing core dependencies, please wait 1-5 minutes...
+  rem Only the core set: requirements.txt also lists cn_clip/torch/etc.
+  rem (~3GB, Windows lmdb has no wheel there) which are optional and
+  rem degrade to keyword search when absent.
+  %PY% -m pip install -r requirements-core.txt -i https://mirrors.aliyun.com/pypi/simple
   if errorlevel 1 (
-    %PY% -m pip install -r requirements.txt
+    %PY% -m pip install -r requirements-core.txt
   )
   %PY% -c "import flask, flask_cors, numpy, PIL, requests, dotenv" >nul 2>&1
   if errorlevel 1 (
     echo.
     echo [ERROR] Dependency install failed.
     echo   Try manually in a terminal:
-    echo     %PY% -m pip install -r requirements.txt
+    echo     %PY% -m pip install -r requirements-core.txt
     echo.
     pause
     exit /b 1

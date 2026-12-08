@@ -39,6 +39,17 @@ dist/
 venv/
 env/
 ENV/
+# 项目自带的独立 CPython（python-build-standalone 3.13.18，约 154MB）
+# 让整个项目目录可以脱离微软商店版 Python / WorkBuddy / PyCharm 独立运行。
+# 二进制不入库，但 .venv/pyvenv.cfg 的 home 指向它，删了就跑不起来。
+# 换机器时重新放一份即可：下载 release 资产
+#   cpython-3.13.18+20261201-x86_64-pc-windows-msvc-install_only.tar.gz
+# 解压到 runtime/（内含 python/ 目录），再执行
+#   runtime\python\python.exe -m venv .venv
+#   .venv\Scripts\python.exe -m pip install -r requirements.txt
+runtime/
+.venv_next/
+.venv_old/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
