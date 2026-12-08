@@ -23,13 +23,52 @@ if exist "SRXZ-standalone.exe" (
 )
 
 rem ---------- locate python ----------
+rem ★ 为什么不能只信 py/python：
+rem   Windows 自带一个 0 字节的「应用商店占位」python.exe
+rem   （%LOCALAPPDATA%\Microsoft\WindowsApps\python.exe）。它有时返回 0、
+rem   有时弹应用商店，`python -c "print(1)"` 可能"成功"却根本跑不了脚本，
+rem   于是 bat 探测过关、后面 import flask 才炸，双击表现为"窗口一闪/没反应"。
+rem   这里改成：先试 py/python，再扫描已知安装路径，并**用 import sys 真跑一次**
+rem   校验（占位程序过不了这一步），确保选到的是真的解释器。
 set PY=
-py -3 -c "print(1)" >nul 2>&1 && set PY=py -3
+set PYSRC=
+
+rem 1) py launcher（最可靠，若有）
+py -3 -c "import sys" >nul 2>&1 && set "PY=py -3" && set "PYSRC=py launcher"
+
+rem 2) 已知安装路径（含 WorkBuddy 自带、uv、官方安装包默认目录）
 if not defined PY (
-  python -c "print(1)" >nul 2>&1 && set PY=python
+  for %%P in (
+    "%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
+    "%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+    "%LOCALAPPDATA%\Programs\Python\Python311\python.exe"
+    "%ProgramFiles%\Python313\python.exe"
+    "%ProgramFiles%\Python312\python.exe"
+    "%USERPROFILE%\.workbuddy\binaries\python\versions\3.13.12\python.exe"
+    "%APPDATA%\uv\python\cpython-3.12.16-windows-x86_64-none\python.exe"
+  ) do (
+    if not defined PY (
+      if exist "%%~fP" (
+        "%%~fP" -c "import sys" >nul 2>&1 && set "PY=%%~fP"
+        if defined PY set "PYSRC=known path"
+      )
+    )
+  )
+)
+
+rem 3) PATH 里的 python / python3（最后兜底；占位程序会在 import sys 处被挡下）
+if not defined PY (
+  python -c "import sys" >nul 2>&1 && set "PY=python" && set "PYSRC=PATH python"
 )
 if not defined PY (
+  python3 -c "import sys" >nul 2>&1 && set "PY=python3" && set "PYSRC=PATH python3"
+)
+
+if not defined PY (
   echo [ERROR] Python was not found on this computer.
+  echo.
+  echo   Tip: this machine has the Microsoft Store "python" placeholder, which
+  echo        looks like python but cannot run scripts. Install real Python:
   echo.
   echo   Option A  Install Python 3.10+ from
   echo             https://www.python.org/downloads/
@@ -43,8 +82,8 @@ if not defined PY (
   exit /b 1
 )
 
-echo [1/4] Python found: %PY%
-%PY% -c "import sys;print('       version',sys.version.split()[0])"
+echo [1/4] Python found (%PYSRC%): %PY%
+%PY% -c "import sys;print('       version',sys.version.split()[0],'@',sys.executable)"
 
 rem ---------- dependencies ----------
 %PY% -c "import flask, flask_cors, numpy, PIL, requests, dotenv" >nul 2>&1
