@@ -35,7 +35,7 @@ from .collector import (
     parse_retry_after, note_retry_after, cooldown_remaining,
     paging_config, incremental_config, source_watermark, expand_pages,
     build_plan, expand_index, run_collection, run_batch, resume_task, task_progress,
-    cleanup_snapshots,
+    cleanup_snapshots, find_orphan_tasks, reconcile_orphan_tasks,
 )
 
 def __getattr__(name):
@@ -60,5 +60,6 @@ __all__ = [
     "parse_retry_after", "note_retry_after", "cooldown_remaining",
     "paging_config", "incremental_config", "source_watermark", "expand_pages",
     "build_plan", "expand_index", "run_collection", "run_batch", "resume_task",
-    "task_progress", "cleanup_snapshots",
+    "task_progress", "cleanup_snapshots", "find_orphan_tasks",
+    "reconcile_orphan_tasks",
 ]

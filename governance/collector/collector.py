@@ -1525,3 +1525,53 @@ def task_progress(task):
 def cleanup_snapshots():
     """清理到期快照（原始采集数据 90 天留存）。"""
     return repo.mark_snapshots_clean(models.now())
+
+
+# ---------------- 孤儿任务回收 ----------------
+# 任务状态机把 running 也算「可续采」（PAUSE_STATUSES），但如果源站被删除，
+# resume_task 永远抛「源站已删除」，这条任务就永久挂在 running：
+#   · 任务视图永远显示「有 N 个运行中」
+#   · 游标明明已跑完（next_index >= plan），状态却回不来
+# 这类任务没有任何自动回收路径，是真实存在的堵塞。这里补一个显式、保守的回收：
+#   ★ 只认「源站不存在」这一种情况，绝不碰源站还在的任务（哪怕是老任务）；
+#   ★ 默认 dry-run，调用方确认后才 --apply；
+#   ★ 不删记录，只把状态置 failed 并写 finished_at（历史可追溯）。
+ORPHAN_TASK_STATUSES = ("running", "paused")
+
+
+def find_orphan_tasks():
+    """列出源站已删除、但仍挂在可续采状态的任务。只读，不修改任何数据。"""
+    out = []
+    for t in repo.list_tasks(limit=1000):
+        if str(t.get("status") or "") not in ORPHAN_TASK_STATUSES:
+            continue
+        if repo.get_source(source_id=t.get("source_id")):
+            continue
+        progress = task_progress(t)
+        out.append({
+            "task_id": int(t["task_id"]),
+            "source_id": int(t.get("source_id") or 0),
+            "status": t["status"],
+            "started_at": str(t.get("started_at") or ""),
+            "next_index": progress.get("next_index", 0),
+            "plan_total": progress.get("plan_total", 0),
+            "last_url": progress.get("last_url", ""),
+            "reason": "源站已删除，任务无法续采也无人回收",
+        })
+    return out
+
+
+def reconcile_orphan_tasks(apply=False, operator="system"):
+    """回收孤儿任务。默认只预览；apply=True 才回写状态。
+
+    返回 {"found": [...], "reconciled": [...], "applied": bool}。
+    只改 status=failed + finished_at，不删任务、不碰 crawl_item / snapshot。
+    """
+    found = find_orphan_tasks()
+    reconciled = []
+    if apply:
+        now = models.now()
+        for t in found:
+            repo.update_task(t["task_id"], {"status": "failed", "finished_at": now})
+            reconciled.append(dict(t, operator=operator, finished_at=now))
+    return {"found": found, "reconciled": reconciled, "applied": bool(apply)}

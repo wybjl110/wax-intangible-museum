@@ -367,6 +367,15 @@ class CollectorAPI:
             raise NotFoundError("任务不存在：%s" % task_id)
         return task
 
+    # ---------------- 运维：孤儿任务回收 ----------------
+    def orphan_tasks(self):
+        """列出源站已删除、仍挂在可续采状态的僵尸任务（只读）。"""
+        return collector.find_orphan_tasks()
+
+    def reconcile_orphans(self, apply=False, operator="system"):
+        """回收僵尸任务；默认只预览，apply=True 才置 failed。"""
+        return collector.reconcile_orphan_tasks(apply=apply, operator=operator)
+
     # ---------------- 智能发现：只出候选，不自动扩大采集范围 ----------------
     def discover_sitemaps(self, source_code, max_urls=200, max_index=5):
         """读站点 sitemap 拿候选 URL（最合规的发现方式）。
