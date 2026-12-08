@@ -816,6 +816,81 @@
             '</div>';
     }
 
+    // ===== 档案字段"占位话术"识别（迁移自老版 index.html showPatternDetail）=====
+    // 库里大量记录的 description / meaning / cultural_origin 是模板占位，
+    // 不能当"已核实阐述"直接展示。命中这些形态就走"待补录"分支。
+    function isPending(text) {
+        var s = String(text == null ? '' : text);
+        if (!s.trim()) return true;
+        return /（?待补[：:）)]|待补录|待采集|待核验|待录入|待传承人口述|待设计稿完成后/.test(s);
+    }
+
+    // 完整度六维徽标 + 进度条：图/村寨/描述/寓意/三段/确权。
+    // 老版在 index.html 做得很清楚，这里原样迁移语义，样式换成 pl-* 类。
+    function completenessBadge(p) {
+        var comp = Number(p.completeness || 0);
+        var pct = Math.min(100, Math.round(comp / 85 * 100));
+        var bar = comp >= 70 ? 'var(--pl-green)' : (comp >= 60 ? 'var(--pl-amber)' : 'var(--pl-red)');
+        function dim(ok, label) {
+            return '<span class="pl-dim ' + (ok ? 'ok' : '') + '">' + esc(label) + (ok ? '✓' : '待补') + '</span>';
+        }
+        var imageOk = p.imageStatus === 'real' || p.imageStatus === 'web' || !!p.image;
+        var villageOk = !!p.village && !isPending(p.village);
+        var descOk = !isPending(p.description);
+        var meanOk = !isPending(p.meaning);
+        var triadOk = p.copywrite_status === 'completed';
+        var rightOk = p.copyright === '已确权';
+        return '<div class="pl-completeness">' +
+            '<div class="pl-completeness-top">' +
+                '<span>采集档案完整度</span><strong>' + comp + '/85 分</strong>' +
+            '</div>' +
+            '<div class="pl-dims">' +
+                dim(imageOk, '图像') + dim(villageOk, '村寨') + dim(descOk, '描述') +
+                dim(meanOk, '寓意') + dim(triadOk, '三段') + dim(rightOk, '确权') +
+            '</div>' +
+            '<div class="pl-progress"><i style="width:' + pct + '%;background:' + bar + '"></i></div>' +
+        '</div>';
+    }
+
+    // 三段式纹样基因档案：completed 才展示壹贰叁全文；否则显示"采集中"提示，
+    // 不把模板占位话术当真实阐述列出来（老版 index.html 的行为）。
+    function triadSection(p) {
+        if (p.copywrite_status === 'completed') {
+            return '<div class="pl-triad">' +
+                '<div class="pl-triad-head"><i class="fas fa-feather-alt"></i><div>' +
+                    '<h3>三段式纹样基因档案</h3><p>文化溯源 · 现代演绎 · 消费联想</p>' +
+                '</div></div>' +
+                '<div class="pl-triad-item"><span class="pl-triad-no one">壹</span><div>' +
+                    '<h4>文化溯源</h4><p>' + esc(isPending(p.cultural_origin) ? '文化溯源待录入' : p.cultural_origin) + '</p></div></div>' +
+                '<div class="pl-triad-item"><span class="pl-triad-no two">贰</span><div>' +
+                    '<h4>现代演绎</h4><p>' + esc(isPending(p.modern_application) ? '现代演绎待录入' : p.modern_application) + '</p></div></div>' +
+                '<div class="pl-triad-item"><span class="pl-triad-no three">叁</span><div>' +
+                    '<h4>消费联想</h4><p>' + esc(isPending(p.consumer_vision) ? '消费联想待录入' : p.consumer_vision) + '</p></div></div>' +
+            '</div>';
+        }
+        // 采集中：只显示首句真实采集说明，不列整段模板话术
+        var lead = String(p.cultural_origin || '').split('。')[0];
+        if (isPending(lead) || !lead) {
+            lead = '本纹样属于田野采集纹样，由贵州人文科技学院素染新章团队 2024 年田野采集中获得。';
+        }
+        return '<div class="pl-triad pending">' +
+            '<div class="pl-triad-pending-head"><i class="fas fa-hourglass-half"></i>' +
+                '<h3>三段式纹样基因档案（采集中）</h3></div>' +
+            '<p>' + esc(lead) + '。</p>' +
+            '<div class="pl-triad-plan"><span><i class="fas fa-calendar-check"></i>计划完成：2026.7–2026.8</span>' +
+                '<span><i class="fas fa-users"></i>团队赴产地采访传承人</span></div>' +
+        '</div>';
+    }
+
+    // 字段正文：实质内容照常显示；占位话术显示明确的"待补录"提示，不冒充阐述
+    function fieldOrPending(label, value, note) {
+        if (isPending(value)) {
+            return '<div class="pl-section pl-pending"><h3>' + esc(label) + '</h3>' +
+                '<p><i class="fas fa-circle-info"></i>资料待补录 · ' + esc(note || '需田野采集与传承人核验') + '</p></div>';
+        }
+        return '<div class="pl-section"><h3>' + esc(label) + '</h3><p>' + esc(value) + '</p></div>';
+    }
+
     function modalHTML(p, extra) {
         var tags = extra.tags || [];
         var assets = extra.assets || [];
@@ -846,15 +921,17 @@
                     '<span class="pl-pill">' + (p.imageStatus === 'real' ? '田野实拍' : '馆藏图像') + '</span>' +
                     (p.endangered ? '<span class="pl-pill warn">濒危纹样</span>' : '') +
                 '</div>' +
+                completenessBadge(p) +
                 '<div class="pl-info-grid">' +
                     '<div class="pl-info"><span>采集编号</span><strong>' + esc(p.data_collection_code || code) + '</strong></div>' +
                     '<div class="pl-info"><span>资料状态</span><strong>' + (p.copywrite_status === 'completed' ? '三段式档案已完成' : '基础建档 / 待核验') + '</strong></div>' +
-                    '<div class="pl-info"><span>产地</span><strong>' + esc(p.village || p.region || '待采集') + '</strong></div>' +
+                    '<div class="pl-info"><span>民族 / 类别</span><strong>' + esc(p.ethnicity || '待核') + ' · ' + esc(p.category || '图案纹') + '</strong></div>' +
                     '<div class="pl-info"><span>采集日期</span><strong>' + esc(p.collectDate || '待补录') + '</strong></div>' +
                 '</div>' +
-                '<div class="pl-section"><h3>构图与资料</h3><p>' + esc(p.description || '暂无构图描述。') + '</p></div>' +
-                (p.meaning ? '<div class="pl-section"><h3>文化寓意</h3><p>' + esc(p.meaning) + '</p></div>' : '') +
-                (p.cultural_origin ? '<div class="pl-section"><h3>文化溯源</h3><p>' + esc(p.cultural_origin) + '</p></div>' : '') +
+                fieldOrPending('产地', isPending(p.village) ? p.region : p.village, '具体村寨需田野采集') +
+                fieldOrPending('构图与资料', p.description, '需构图特征与纹样元素采集') +
+                fieldOrPending('文化寓意', p.meaning, '需传承人口述核验，暂不臆测') +
+                triadSection(p) +
                 (tags.length ? '<div class="pl-section"><h3>检索标签</h3><div class="pl-tags">' + tags.map(function (t) { return '<span class="pl-tag">' + esc(t) + '</span>'; }).join('') + '</div></div>' : '') +
                 sourceBlock(source) +
                 '<div class="pl-notice"><strong>授权提示：</strong>' +

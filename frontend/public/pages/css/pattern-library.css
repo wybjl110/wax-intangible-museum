@@ -645,6 +645,67 @@
     line-height: 1.8;
 }
 
+/* ===== 档案完整度六维徽标（迁移自老版 index.html）===== */
+.pl-completeness {
+    margin-top: 18px;
+    padding: 13px 15px;
+    border: 1px solid var(--pl-line);
+    border-radius: 12px;
+    background: linear-gradient(90deg, rgba(36,119,91,.05), #fbf7f0);
+}
+.pl-completeness-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--pl-ink);
+    font-weight: 600;
+}
+.pl-completeness-top strong { color: var(--pl-amber); font-size: 12px; }
+.pl-dims { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.pl-dim {
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #eef0f3;
+    color: var(--pl-muted);
+}
+.pl-dim.ok { background: #e6f3ed; color: var(--pl-green); }
+.pl-progress { height: 6px; background: #eceff3; border-radius: 999px; overflow: hidden; }
+.pl-progress i { display: block; height: 100%; border-radius: 999px; }
+
+/* ===== 三段式纹样基因档案（迁移自老版 index.html）===== */
+.pl-triad {
+    margin-top: 22px;
+    padding: 18px 18px 16px;
+    border: 2px solid rgba(178,122,75,.28);
+    border-radius: 16px;
+    background: linear-gradient(135deg, #fdf7ef, var(--pl-paper));
+}
+.pl-triad-head { display: flex; align-items: center; gap: 11px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid rgba(178,122,75,.22); }
+.pl-triad-head > i { width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, var(--pl-gold), #d6a06a); color: #fff; display: flex; align-items: center; justify-content: center; }
+.pl-triad-head h3 { margin: 0; font-family: "Noto Serif SC", serif; font-size: 16px; color: var(--pl-ink); }
+.pl-triad-head p { margin: 2px 0 0; font-size: 11px; color: var(--pl-muted); }
+.pl-triad-item { display: flex; gap: 10px; margin-bottom: 14px; }
+.pl-triad-item:last-child { margin-bottom: 0; }
+.pl-triad-no { flex: 0 0 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.pl-triad-no.one { background: var(--pl-ink); }
+.pl-triad-no.two { background: var(--pl-gold); }
+.pl-triad-no.three { background: var(--pl-red); }
+.pl-triad-item h4 { margin: 3px 0 6px; font-size: 13px; color: var(--pl-ink); font-weight: 700; }
+.pl-triad-item p { margin: 0; font-size: 12px; line-height: 1.85; color: var(--pl-ink-2); }
+.pl-triad.pending { border: 1px solid rgba(154,101,31,.28); background: linear-gradient(135deg, #fbf4e8, var(--pl-paper)); padding: 16px 18px; }
+.pl-triad-pending-head { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+.pl-triad-pending-head i { color: var(--pl-amber); }
+.pl-triad-pending-head h3 { margin: 0; font-size: 13px; color: #805a33; }
+.pl-triad.pending > p { margin: 0 0 10px; font-size: 12px; line-height: 1.8; color: var(--pl-ink-2); }
+.pl-triad-plan { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--pl-amber); }
+.pl-triad-plan i { margin-right: 4px; }
+
+/* ===== 占位字段：明确标注待补录，不冒充阐述 ===== */
+.pl-section.pl-pending p { color: var(--pl-amber); font-style: normal; }
+.pl-section.pl-pending p i { margin-right: 6px; }
+
 .pl-modal-actions {
     display: flex;
     gap: 10px;
