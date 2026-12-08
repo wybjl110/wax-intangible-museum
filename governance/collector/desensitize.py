@@ -141,9 +141,26 @@ _PLACEHOLDERS = (
 
 
 def pii_types_in(text):
-    """字段值里残留的脱敏占位符 → 原本命中的 PII 类型集合。"""
+    """字段值里残留的脱敏占位符 → 原本命中的 PII 类型集合。
+
+    ★ 必须排除「占位符 + 文件扩展名」这种形态（`[卡号已脱敏].png`）：
+      那是**图片文件名被旧版正则改坏**留下的残骸，不是个人信息。
+      旧版银行卡/身份证边界没排除路径上下文，把
+      `uploadfiles/2021/09/2021091814301234.png` 这类时间戳文件名会按 Luhn
+      命中（约 1/10）打成卡号 —— 一旦把它反查成记录级「银行卡」，
+      R7 就会拿一个不存在的卡号硬拒整条记录，而图片地址本身早被改坏了。
+      实测中国丝绸博物馆 3 条（1399 竹制扇套 / 1402 白底花卉纹花边 /
+      1406 民国纸制月份广告画）就是这样被拒的。
+    """
     raw = str(text or "")
+    if not raw:
+        return set()
+    raw = _MASKED_FILENAME.sub("", raw)
     return {t for mark, t in _PLACEHOLDERS if mark in raw}
+
+
+# 「占位符 + 扩展名」= 被改坏的文件名，不是 PII
+_MASKED_FILENAME = re.compile(r"\[[^\]]{1,8}已脱敏\]\.[A-Za-z]{2,5}")
 
 
 def _record(findings, pii_type, raw):
