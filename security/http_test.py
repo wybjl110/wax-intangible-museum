@@ -226,8 +226,10 @@ def selftest():
     _sb = (d.get("checks") or {}).get("stateBackend") or {}
     ck("ready 报出限速状态后端是否跨进程共享（多 worker 静默违约要能看见）",
        "shared" in _sb and "backend" in _sb, _sb)
-    ck("ready 的 patternDb 条数与正式区一致",
-       (d.get("checks") or {}).get("patternDb", {}).get("patterns") == 2889,
+    from db import store as _store  # server 已加载 .env，此处同进程共享 MySQL 配置
+    _live_n = _store.count_patterns()
+    ck("ready 的 patternDb 条数与正式区一致（跟库实时对账，不写死）",
+       (d.get("checks") or {}).get("patternDb", {}).get("patterns") == _live_n,
        (d.get("checks") or {}).get("patternDb"))
     ck("ready 与 health 是分开的两个端点（ready 有 checks，health 没有）",
        "checks" in d)

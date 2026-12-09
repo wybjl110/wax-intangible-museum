@@ -20,9 +20,11 @@ from openai import OpenAI
 # ==================== 配置加载 ====================
 # 本地开发：自动读取同目录 .env 文件（需 pip install python-dotenv）
 # Vercel 部署：.env 不会上传，请在 Vercel 后台 Settings -> Environment Variables 配置同名变量
+# ⚠️ 路径必须锚定到本文件所在目录：计划任务/看门狗可能用 System32 等 cwd 启动本进程，
+#    load_dotenv() 默认从工作目录找 .env，找不到就会静默降级 SQLite（2026-12-09 事故）。
 try:
     from dotenv import load_dotenv
-    load_dotenv()
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 except ImportError:
     pass  # 未安装 python-dotenv 时，退回使用系统环境变量
 
