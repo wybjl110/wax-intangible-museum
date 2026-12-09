@@ -196,7 +196,10 @@ CREATE TABLE IF NOT EXISTS al_model (
 -- ---------------- 统一图片素材索引 ----------------
 CREATE TABLE IF NOT EXISTS asset_registry (
     id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    rel_path      VARCHAR(1024)   NOT NULL,
+    -- ⚠️ VARCHAR(1024) × utf8mb4 = 4096 字节，作为 UNIQUE KEY 超出 InnoDB
+    --    3072 字节上限（ERROR 1071）。实测库内 rel_path 最长 98 字符，
+    --    收紧到 512（512×4=2048，安全）并保留整列唯一，不用前缀索引。
+    rel_path      VARCHAR(512)    NOT NULL,
     url           VARCHAR(1024)   NOT NULL DEFAULT '',
     ethnicity     VARCHAR(64)     NOT NULL DEFAULT '',
     ethnic_key    VARCHAR(64)     NOT NULL DEFAULT '',
