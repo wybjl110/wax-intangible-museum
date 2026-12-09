@@ -3423,15 +3423,27 @@
     //   这里只声明结构与兜底；真实数据由 server.py 在响应页面时
     //   把下面的 JSON 占位符替换成真实数据（见 db/binding.py）。
     //   ⚠️ 不要在此处手工写纹样：那是第二份数据，必然与库漂移。
-    const patternData = __PATTERN_DATA_JSON__;
+    // ★ 静态预览容错（Live Server / file:// 直接打开时无服务端注入）：
+    //   占位符未被替换时是「未声明标识符」，直接赋值会抛 ReferenceError 并中断
+    //   整个脚本块 —— 连带 showDetail 里 typeof patternData 一起死，
+    //   症状就是「档案弹窗打不开、整页无法交互」。这里用 try/catch 兜底成空值，
+    //   数据链路改由 API 基址探测（resolveApiBase → 127.0.0.1:5000）补回。
+    //   注意：每个占位符在页面里仍只出现一次（server.py replace(...,1) 的约束）。
+    const patternData = (function () {
+        try { return __PATTERN_DATA_JSON__; } catch (e) { return []; }
+    })();
 
     // 注入元信息（条数 / 内容哈希 / 来源），供前端与 /api/search/health 比对。
     // ★ 显式挂到 window：顶层 const 不会挂 window 对象，
     //   而「window.__PATTERN_META__」这种写法在别的 script 块里才能读到
     //   （块内的 const 虽然对后续 script 可见，但拿不到 window 引用）。
-    window.__PATTERN_META__ = __PATTERN_META_JSON__;
+    window.__PATTERN_META__ = (function () {
+        try { return __PATTERN_META_JSON__; } catch (e) { return { count: 0, source: "unavailable" }; }
+    })();
     // 压缩快照：库不可用时的降级兜底（仅筛选与手动指定需要的字段）
-    window.__PATTERN_SNAPSHOT__ = __PATTERN_SNAPSHOT_JSON__;
+    window.__PATTERN_SNAPSHOT__ = (function () {
+        try { return __PATTERN_SNAPSHOT_JSON__; } catch (e) { return []; }
+    })();
     // 数据来源标记：'db' = 来自数据库；'unavailable' = 注入失败
     window.__PATTERN_SOURCE__ = '__PATTERN_SOURCE_VALUE__';
 
@@ -7673,8 +7685,7 @@ function initInnovativeCanvases() {
             grad.addColorStop(1, 'transparent');
             ctx.fillStyle = grad;
             ctx.fillRect(0, 0, rw, rh);
-        }
-        
+        }        
         // 名称
         ctx.fillStyle = colors.fg;
         ctx.font = 'bold 14px "Noto Serif SC", serif';
@@ -7926,8 +7937,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 window.open("https://www.baidu.com");
             }
         }
-
-    //回车也触发百度搜索，替换原来的handleSearch
         function handleSearch(e){
             if(e.key === 'Enter'){
                 goBaiduSearch();
