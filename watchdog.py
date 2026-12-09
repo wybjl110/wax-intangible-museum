@@ -233,7 +233,12 @@ def _pid_alive_in_lock():
         return False
     if os.name == "nt":
         out = _run_out(["tasklist", "/FI", "PID eq %d" % pid])
-        return str(pid) in out
+        if str(pid) not in out:
+            return False
+        # ★ PID 重用防线：锁里记的必须是 python 进程。
+        #   早先只判断「PID 活着」，别的进程重用了这个 PID 会让守护
+        #   永远认为「已有实例」而拒绝启动（自愈机制整体失效）。
+        return "python" in out.lower()
     try:
         os.kill(pid, 0)
         return True
@@ -406,6 +411,45 @@ def uninstall_tasks():
     return 0
 
 
+def _convert_to_hidden_if_console(args):
+    """★★ 控制台启动 → 自动转为 pythonw 静默运行（2026-12-09）。
+
+    真实事故：计划任务 KeepAlive 的 /TR 误用了 python.exe（带控制台），
+    每 5 分钟弹一个黑窗，用户抱怨「一直跳出来」。
+    本函数让**任何**用 python.exe 拉起的守护长跑模式在进入循环前
+    先把自己转交给 pythonw（无窗口）再退出 —— 无论启动方是计划任务、
+    bat 还是手动双击，都不再出现可见黑窗。
+
+    只对「进入守护循环」的模式生效（--ensure / 无参数）；
+    --status / --stop / --install / --uninstall 是快速命令，
+    保持原地执行以便直接看到输出。
+    """
+    if os.name != "nt":
+        return False
+    exe = os.path.abspath(sys.executable or "")
+    if os.path.basename(exe).lower() == "pythonw.exe":
+        return False                      # 已经是静默解释器，无需转换
+    pyw = _pythonw()
+    if not os.path.exists(pyw):
+        return False                      # 找不到 pythonw 就原地跑（不失败）
+    flags = (CREATE_NO_WINDOW | DETACHED_PROCESS |
+             CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB)
+    for f in (flags, CREATE_NO_WINDOW | DETACHED_PROCESS, CREATE_NO_WINDOW):
+        try:
+            child = subprocess.Popen(
+                [pyw, os.path.abspath(__file__), "--ensure"],
+                cwd=ROOT, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=f, close_fds=False,
+            )
+            logging.info("检测到控制台启动，已转交 pythonw 静默守护 pid=%s，本进程退出",
+                         child.pid)
+            return True
+        except OSError as e:
+            logging.warning("转交 pythonw 失败(flags=0x%08X): %s，降级重试", f, e)
+    return False
+
+
 def worker_loop():
     """第 2 层。真正的守护循环：持锁，周期性保证后端存活。"""
     if not acquire_lock():
@@ -482,6 +526,9 @@ def main():
         return daemonize()
 
     # --ensure 或无参数：进入守护循环
+    # ★ 控制台 python 拉起的长跑模式先转交 pythonw 静默版，杜绝黑窗
+    if _convert_to_hidden_if_console(args):
+        return 0
     return worker_loop()
 
 
