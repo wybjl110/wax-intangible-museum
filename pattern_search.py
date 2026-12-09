@@ -1,32 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-纹样检索 HTTP 接口
-============================================================
-按项目既有约定做成独立模块，由 server.py 一行挂载：
 
-    import pattern_search
-    pattern_search.register(app)
-
-★ 与 board_engine.py 同构：模块自带全量自检，不另开 verify_*.py。
-
-接口清单
-------------------------------------------------------------
-    GET  /api/search/facets      过滤维度（民族/分类/工艺）+ 计数
-    GET  /api/search/patterns     列表浏览（分页 + 结构化过滤）
-    GET  /api/search/detail/<id>  纹样详情
-    POST /api/search/text         文字检索（向量优先，失败降级关键词）
-    POST /api/search/image        图片检索（向量优先，失败降级关键词）
-    GET  /api/search/health       检索能力与向量覆盖率
-    GET  /api/search/tags         标签云
-
-统一响应格式（与项目现有接口一致）
-------------------------------------------------------------
-    成功：{"code": 200, "data": {...}}
-    失败：{"code": 400, "msg": "原因"}  + 对应 HTTP 状态码
-
-★ 降级透明：引擎从 faiss → numpy → like 自动切换，
-  响应里的 engine 字段如实告知前端走了哪条路，不假装。
-"""
 import os
 import sys
 import time
@@ -269,7 +241,11 @@ def register(app):
 
     # ---------- 详情 ----------
     @app.route("/api/search/detail/<int:pid>", methods=["GET"])
-    @security.rate_limit("default")
+    # ★ 详情走独立的 detail 组（60 次/分钟），不用 default 的 300 次/分钟：
+    #   详情接口按自增 id 可枚举（/api/search/detail/1..2889），default 组
+    #   的限额下整库约 10 分钟就能被脚本拉完；60 次的限额把枚举成本抬高
+    #   48 倍，而正常浏览详情页（看一张点一次）远用不到 60 次/分钟。
+    @security.rate_limit("detail")
     def search_detail(pid):
         try:
             row = store.get_pattern(pid)

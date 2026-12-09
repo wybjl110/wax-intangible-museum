@@ -1,0 +1,28 @@
+# 素染新章（SRXZ）爬虫协议
+# 说明：
+#   · /api/ 为前端交互接口，没有独立页面价值，且已按接口组限流，
+#     不欢迎任何程序化抓取（对搜索引擎也无意义）。
+#   · 管理后台路径刻意不出现在本文件 —— robots.txt 是公开可读的，
+#     在这里 Disallow 反而会向扫描器暴露隐藏路径。
+User-agent: *
+Disallow: /api/
+
+# 常见 AI 训练/聚合爬虫：站内纹样数据由田野采集与传承人授权，
+# 未经许可不接受批量抓取。
+User-agent: GPTBot
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Bytespider
+Disallow: /
+
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: AhrefsBot
+Disallow: /
