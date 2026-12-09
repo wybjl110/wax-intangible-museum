@@ -303,9 +303,7 @@ SRXZ/
 │   ├── store.py                 数据访问层（建库/CRUD/向量存取/LIKE 兜底）
 │   ├── search.py                检索层（向量检索 + 关键词降级）
 │   ├── embed.py                 向量化（CLIP 编码器，惰性加载，失败降级）
-│   ├── import_patterns.py       纹样导入器（index.html → 库）
 │   ├── build_image_vectors.py   图像向量构建（素材接入入口）
-│   ├── migrate_v2.py            v1→v2 迁移（向量表唯一键改复合键）
 │   ├── srxz_search.db           SQLite 库文件（运行时生成）
 │   ├── models/                  CLIP 权重（753MB，运行时下载）
 │   └── index*.faiss             FAISS 索引（可选，派生缓存）
@@ -331,14 +329,11 @@ SRXZ/
 # ① 建库 + 建表（幂等，重复跑无害）
 python db/store.py              # 跑自检，顺带建表
 
-# ② 导入 709 条纹样（从 frontend/public/pages/index.html）
-python db/import_patterns.py --dry-run    # 先看统计
-python db/import_patterns.py              # 实际导入
+# ② 纹样数据入库
+#    初始 709 条一次性导入已完成（import_patterns.py 为一次性脚本，已删除）。
+#    现行增量入库走治理后台采集链：governance/collector → 审核归档 → pattern 表。
 
-# ③ 对账：库与源文件是否有差异
-python db/import_patterns.py --check
-
-# ④ 启动服务
+# ③ 启动服务
 python server.py
 ```
 
@@ -527,7 +522,7 @@ pip install pymysql
 DB_URL=mysql://srxz:密码@127.0.0.1:3306/srxz_search
 
 # ④ 导入
-python db/import_patterns.py
+#    初始导入已完成（一次性脚本已删）；现行增量入库走治理后台采集链，禁止再跑 TRUNCATE 重导。
 
 # ⑤ 验证
 curl http://127.0.0.1:5000/api/search/health
