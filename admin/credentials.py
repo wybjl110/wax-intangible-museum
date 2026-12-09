@@ -112,7 +112,10 @@ def verify_password(password, stored):
             if _HAS_BCRYPT:
                 ok = bcrypt.checkpw(password.encode("utf-8"), expected)
                 return ok, (ok and int(rounds) < BCRYPT_ROUNDS)
-            return _verify_pbkdf2(password, stored)
+            # ★ 必须返回元组：调用方统一按 `ok, need_upgrade = verify_password(...)` 解包。
+            #   存储是 bcrypt 哈希但本环境没有 bcrypt 库时无法验证，
+            #   返回裸 bool 会让登录接口 TypeError 500（2026-12-09 实测踩坑）。
+            return _verify_pbkdf2(password, stored), False
         if stored.startswith(PREFIX_PBKDF2):
             ok = _verify_pbkdf2(password, stored)
             # bcrypt 现在可用 → 提示升级
