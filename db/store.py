@@ -36,6 +36,7 @@
 import os
 import re
 import json
+import time
 import sqlite3
 import hashlib
 import threading
@@ -137,11 +138,26 @@ def get_conn():
         else:
             return conn
     if is_mysql():
-        try:
-            conn = _connect_mysql()
-        except Exception:
-            # 驱动缺失或连不上 → 降级，绝不让检索功能整体挂掉
-            print("[db] MySQL 不可用，降级到 SQLite：%s" % DB_FILE)
+        # ★ 开机竞态防线（2026-12-09）：开机自启时 mysqld 与本服务由不同
+        #   启动项并行拉起，第一次连接常落在 mysqld 完成初始化（约 3~5s）
+        #   之前 → 早先直接降级 SQLite，而降级路径下检索路由注册会崩，
+        #   整个后端变成残废且不会自愈（守护看到端口活着就不重拉）。
+        #   这里先有界重试（共 ~15s），等 MySQL 就绪；仍失败才降级兜底。
+        last_err = None
+        for attempt in range(5):
+            try:
+                conn = _connect_mysql()
+                if attempt:
+                    print("[db] MySQL 第 %d 次重试后连上" % (attempt + 1))
+                break
+            except Exception as e:
+                last_err = e
+                if attempt < 4:
+                    print("[db] MySQL 暂不可用（%d/5），3s 后重试…" % (attempt + 1))
+                    time.sleep(3.0)
+        else:
+            # 驱动缺失或重试后仍连不上 → 降级，绝不让检索功能整体挂掉
+            print("[db] MySQL 持续不可用（%s），降级到 SQLite：%s" % (last_err, DB_FILE))
             conn = _connect_sqlite()
     else:
         conn = _connect_sqlite()
